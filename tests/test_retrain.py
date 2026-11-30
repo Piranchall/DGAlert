@@ -8,6 +8,7 @@ the gate's verdict; one test runs the real gate unchanged.
 
 import hashlib
 import json
+import re
 import shutil
 from pathlib import Path
 
@@ -20,7 +21,7 @@ from sklearn.ensemble import GradientBoostingClassifier
 from src import config, retrain
 from src import gate as gate_module
 from src.explain import build_explainer
-from src.features import FEATURE_NAMES, extract_features
+from src.features import FEATURE_NAMES, WORDLIST_SHA256, extract_features
 from src.model_loader import file_sha256, load_model
 from src.prepare_retrain import content_hash
 from src.retrain import (
@@ -34,6 +35,7 @@ from src.retrain import (
 
 SMALL_HGB = {"max_iter": 20, "early_stopping": False, "random_state": config.SEED}
 CHAMPION_VERSION = "champion_v0"
+ATTEMPT = "test"  # attempt id used by round_in(): reports are round_<n>_test.json / .md
 
 
 def featurized(rows: pd.DataFrame) -> pd.DataFrame:
@@ -132,6 +134,7 @@ def force_verdict(monkeypatch: pytest.MonkeyPatch, promote: bool) -> None:
 def round_in(
     tmp_path: Path, processed: Path, production: Path, store: dict, eval_hash: str, **kwargs
 ) -> dict | None:
+    kwargs.setdefault("attempt", ATTEMPT)
     return run_round(
         processed_dir=processed,
         production_dir=production,
@@ -210,6 +213,11 @@ def test_promotion_replaces_the_production_model(
     assert latest["phased_in_families"] == ["matsnu"]
     assert latest["eval_frozen_sha256"] == eval_hash
     assert "f1_seen" not in latest and "f1_future" not in latest
+    # C2: how the promoted model is scored and served
+    assert latest["feature_version"] == config.RETRAIN_FEATURE_VERSION == "v1"
+    assert latest["threshold"] == config.RETRAIN_THRESHOLD == 0.5
+    assert latest["wordlist_sha256"] == WORDLIST_SHA256
+    assert report["decision"]["models"]["challenger"] == {"feature_version": "v1", "threshold": 0.5}
     # Old model deleted, new one next to latest.json; the loader accepts it (sha256 checked).
     assert sorted(p.name for p in production.iterdir()) == [
         "latest.json",
@@ -228,7 +236,7 @@ def test_promotion_replaces_the_production_model(
     assert production_report["mlflow_store"] == "local"
     assert production_report["phased_in_families"] == ["matsnu"]
 
-    summary = (tmp_path / "reports" / "retrain" / "round_1.md").read_text(encoding="utf-8")
+    summary = (tmp_path / "reports" / "retrain" / "round_1_test.md").read_text(encoding="utf-8")
     assert "PROMOTE" in summary and latest["version"] in summary
 
 
@@ -246,9 +254,9 @@ def test_rejection_leaves_production_unchanged(
     assert report["applied"] is False and report["promote"] is False
     assert folder_hashes(production) == before
     assert not (tmp_path / "reports" / "production_model.json").exists()
-    saved = json.loads((tmp_path / "reports" / "retrain" / "round_1.json").read_text("utf-8"))
+    saved = json.loads((tmp_path / "reports" / "retrain" / "round_1_test.json").read_text("utf-8"))
     assert saved["decision"]["reasons"] == report["decision"]["reasons"]
-    assert "REJECT" in (tmp_path / "reports" / "retrain" / "round_1.md").read_text("utf-8")
+    assert "REJECT" in (tmp_path / "reports" / "retrain" / "round_1_test.md").read_text("utf-8")
 
 
 def test_dry_run_never_changes_production(
@@ -264,7 +272,7 @@ def test_dry_run_never_changes_production(
     report = round_in(tmp_path, processed, production, store, eval_hash, dry_run=True)
     assert report["promote"] is True and report["applied"] is False
     assert folder_hashes(production) == before
-    assert "Dry run" in (tmp_path / "reports" / "retrain" / "round_1.md").read_text("utf-8")
+    assert "Dry run" in (tmp_path / "reports" / "retrain" / "round_1_test.md").read_text("utf-8")
 
 
 def test_second_round_phases_in_the_next_batch_with_prior_families(
@@ -337,24 +345,170 @@ def test_store_label(monkeypatch: pytest.MonkeyPatch) -> None:
     assert retrain.store_label() == "local"
 
 
+# ---------------------------------------------------------------------------
+# The committed retraining store (C3): what a real round writes back
+# ---------------------------------------------------------------------------
+
+
+def kaizen_round(
+    tmp_path: Path, processed: Path, production: Path, eval_hash: str, **kwargs
+) -> tuple[dict, Path]:
+    """One round logged into a copy of a temporary store seeded from mlflow_kaizen/."""
+    store_dir = tmp_path / "kaizen"
+    if not store_dir.exists():
+        shutil.copytree(config.KAIZEN_STORE_DIR, store_dir)
+    kwargs.setdefault("attempt", ATTEMPT)
+    report = run_round(
+        processed_dir=processed,
+        production_dir=production,
+        reports_dir=tmp_path / "reports" / "retrain",
+        production_report_path=tmp_path / "reports" / "production_model.json",
+        hgb_params=SMALL_HGB,
+        expected_sha256=eval_hash,
+        kaizen_store_dir=store_dir,
+        kaizen_work_dir=tmp_path / "work",
+        **kwargs,
+    )
+    return report, store_dir
+
+
+def store_runs(store_dir: Path) -> set[str]:
+    return {p.name for p in (store_dir / "mlruns").iterdir()}
+
+
+def tree_digest(folder: Path) -> dict[str, str]:
+    return {
+        p.relative_to(folder).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in sorted(folder.rglob("*"))
+        if p.is_file()
+    }
+
+
+def test_a_rejected_real_round_records_its_run_and_report_only(
+    tmp_path: Path, processed: Path, production: Path, eval_hash: str, monkeypatch
+) -> None:
+    force_verdict(monkeypatch, promote=False)
+    production_before = folder_hashes(production)
+    report, store_dir = kaizen_round(
+        tmp_path, processed, production, eval_hash, write_kaizen_store=True
+    )
+    # what the record-only PR commits: the round report and the updated store
+    assert report["applied"] is False and report["kaizen_store_updated"] is True
+    assert store_runs(store_dir) == {"781f46c202e54a3d82b90562749c5f45", report["mlflow_run_id"]}
+    reports = sorted(p.name for p in (tmp_path / "reports" / "retrain").iterdir())
+    assert reports == ["round_1_test.json", "round_1_test.md"]
+    # models/production/ and the production report are untouched
+    assert folder_hashes(production) == production_before
+    assert not (tmp_path / "reports" / "production_model.json").exists()
+
+
+def test_a_promoted_real_round_records_the_model_and_its_run(
+    tmp_path: Path, processed: Path, production: Path, eval_hash: str, monkeypatch
+) -> None:
+    force_verdict(monkeypatch, promote=True)
+    report, store_dir = kaizen_round(
+        tmp_path, processed, production, eval_hash, write_kaizen_store=True
+    )
+    latest = json.loads((production / "latest.json").read_text(encoding="utf-8"))
+    # the promoted model's run is in the committed store, under the id latest.json names
+    assert latest["mlflow_run_id"] == report["mlflow_run_id"] in store_runs(store_dir)
+    assert (latest["feature_version"], latest["threshold"]) == ("v1", 0.5)  # C2 metadata
+    production_report = json.loads(
+        (tmp_path / "reports" / "production_model.json").read_text(encoding="utf-8")
+    )
+    assert production_report["mlflow_store"] == "kaizen_store"
+    assert production_report["mlflow_run_id"] == latest["mlflow_run_id"]
+    assert (tmp_path / "reports" / "retrain" / "round_1_test.json").is_file()
+
+
+@pytest.mark.parametrize(
+    ("dry_run", "write_kaizen_store"),
+    [(True, True), (False, False)],  # a dry run never writes; a local run needs the flag
+)
+def test_dry_runs_and_local_runs_without_the_flag_leave_the_store_unchanged(
+    tmp_path: Path,
+    processed: Path,
+    production: Path,
+    eval_hash: str,
+    dry_run: bool,
+    write_kaizen_store: bool,
+) -> None:
+    store_dir = tmp_path / "kaizen"
+    shutil.copytree(config.KAIZEN_STORE_DIR, store_dir)
+    before = tree_digest(store_dir)
+    report, _ = kaizen_round(
+        tmp_path,
+        processed,
+        production,
+        eval_hash,
+        dry_run=dry_run,
+        write_kaizen_store=write_kaizen_store,
+    )
+    assert report["kaizen_store_updated"] is False
+    assert tree_digest(store_dir) == before
+    assert report["mlflow_run_id"] in store_runs(tmp_path / "work")  # logged into the copy only
+
+
+def test_an_earlier_round_record_is_never_overwritten(
+    tmp_path: Path, processed: Path, production: Path, store: dict, eval_hash: str
+) -> None:
+    reports = tmp_path / "reports" / "retrain"
+    reports.mkdir(parents=True)
+    (reports / "round_1_again.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(FileExistsError, match="never overwritten"):
+        round_in(tmp_path, processed, production, store, eval_hash, attempt="again")
+    assert (reports / "round_1_again.json").read_text(encoding="utf-8") == "{}"
+
+
+def test_main_writes_back_only_in_actions_or_with_the_flag(monkeypatch) -> None:
+    calls = []
+    monkeypatch.setattr(retrain, "run_round", lambda **kw: calls.append(kw) or None)
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    retrain.main([])
+    retrain.main(["--write-kaizen-store"])
+    retrain.main(["--dry-run", "--write-kaizen-store"])
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    retrain.main([])
+    retrain.main(["--dry-run"])
+    assert [c["write_kaizen_store"] for c in calls] == [False, True, False, True, False]
+    assert all(c["kaizen_store_dir"] == config.KAIZEN_STORE_DIR for c in calls)
+
+
 def test_parse_args() -> None:
     assert parse_args([]).dry_run is False
     assert parse_args(["--dry-run"]).dry_run is True
+    assert parse_args([]).write_kaizen_store is False
+    assert parse_args(["--write-kaizen-store"]).write_kaizen_store is True
 
 
 def test_github_outputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     output = tmp_path / "github_output"
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
-    write_github_outputs({"applied": True, "round": 3}, tmp_path)
+    write_github_outputs({"applied": True, "round": 3, "attempt": "run42"}, tmp_path)
     lines = output.read_text(encoding="utf-8").splitlines()
-    assert lines == ["promoted=true", "round=3", f"summary={(tmp_path / 'round_3.md').as_posix()}"]
+    assert lines == [
+        "promoted=true",
+        "round=3",
+        "attempt=run42",
+        f"summary={(tmp_path / 'round_3_run42.md').as_posix()}",
+        f"report={(tmp_path / 'round_3_run42.json').as_posix()}",
+    ]
     output.unlink()
     write_github_outputs(None, tmp_path)
     assert output.read_text(encoding="utf-8").splitlines() == [
         "promoted=false",
         "round=",
+        "attempt=",
         "summary=",
+        "report=",
     ]
+
+
+def test_attempt_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GITHUB_RUN_ID", "45668715690")
+    assert retrain.attempt_id() == "run45668715690"
+    monkeypatch.delenv("GITHUB_RUN_ID")
+    assert re.fullmatch(r"local-\d{8}T\d{6}Z", retrain.attempt_id())
 
 
 def test_summary_markdown_lists_every_criterion(

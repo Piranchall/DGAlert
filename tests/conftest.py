@@ -91,6 +91,29 @@ def committed_mlflow_store_is_never_written() -> Iterator[None]:
     )
 
 
+def folder_digest(folder: Path) -> dict[str, str]:
+    """SHA-256 of every file under folder, keyed by its relative path."""
+    return {
+        p.relative_to(folder).as_posix(): file_sha256(p)
+        for p in sorted(folder.rglob("*"))
+        if p.is_file()
+    }
+
+
+@pytest.fixture(scope="session", autouse=True)
+def committed_kaizen_store_is_never_written() -> Iterator[None]:
+    """Fail the run if any test changed the committed retraining store mlflow_kaizen/.
+
+    No fixed hash, unlike the M1 snapshot: promotion and record PRs change the store on purpose,
+    so the test compares the store before and after this session instead.
+    """
+    before = folder_digest(config.KAIZEN_STORE_DIR)
+    yield
+    assert folder_digest(config.KAIZEN_STORE_DIR) == before, (
+        "a test modified mlflow_kaizen/; restore it with: git restore mlflow_kaizen"
+    )
+
+
 @pytest.fixture(autouse=True)
 def no_git_sha(monkeypatch: pytest.MonkeyPatch) -> None:
     """/health reports GIT_SHA; clear it so a value from the shell or CI cannot leak into tests."""

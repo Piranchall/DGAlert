@@ -9,8 +9,9 @@ from the committed mlflow.db itself, from the latest finished parent run of each
 - reports/per_family_recall.json: per-family recall on test_seen and test_future, per model.
 
 reports/production_model.json describes the model the API serves: the run named by
-mlflow_run_id in models/production/latest.json, looked up in the local store (new runs) and in the
-M1 snapshot copy. It holds no timestamps or paths, so rerunning this leaves git status clean.
+mlflow_run_id in models/production/latest.json, looked up in the local store (new runs), a copy of
+the committed retraining store mlflow_kaizen/ (retrained models) and the M1 snapshot copy. It holds
+no timestamps or paths, so rerunning this leaves git status clean.
 
 No training happens here. Needs data/processed/split_report.json (python -m src.prepare_data).
 Run with: python -m src.report
@@ -39,6 +40,7 @@ from mlflow.exceptions import MlflowException
 from sklearn.metrics import f1_score, precision_score, recall_score
 
 from src import config, metrics
+from src.kaizen_store import prepare_copy
 from src.m1_snapshot import prepare_m1_snapshot
 from src.mlflow_store import sqlite_db_path
 from src.model_loader import file_sha256, read_pointer, resolve_model_path
@@ -374,7 +376,11 @@ def main(argv: list[str] | None = None) -> None:
         return
     m1_uri = prepare_m1_snapshot()
     write_reports(tracking_uri=m1_uri)
-    stores = [("local", config.mlflow_tracking_uri()), ("m1_snapshot", m1_uri)]
+    stores = [
+        ("local", config.mlflow_tracking_uri()),
+        ("kaizen_store", prepare_copy(config.KAIZEN_VIEW_DIR)),  # retrained production models
+        ("m1_snapshot", m1_uri),
+    ]
     report = build_production_report(config.PRODUCTION_MODEL_POINTER, stores)
     write_json(config.PRODUCTION_REPORT_PATH, report)
 

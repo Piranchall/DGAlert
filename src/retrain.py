@@ -6,10 +6,13 @@
 3. Train HistGradientBoostingClassifier with the fixed config.HGB_PARAMS on train_fit plus the
    phase-in pool rows of every phased-in family (earlier ones and this batch).
 4. Run the promotion gate (src.gate) against the production model on the frozen eval set.
-5. Log the run to MLflow (experiment config.MLFLOW_KAIZEN_EXPERIMENT_NAME).
-6. Always write reports/retrain/round_<n>.json and round_<n>.md (the gate report). On promotion
-   (unless --dry-run): save the new model in models/production/, delete the old model file, write
-   latest.json and reports/production_model.json.
+5. Log the run to MLflow (experiment config.MLFLOW_KAIZEN_EXPERIMENT_NAME) in a relocated copy of
+   the committed store mlflow_kaizen/ (src.kaizen_store). A real round writes the copy back, so its
+   run is appended, but only in GitHub Actions or with --write-kaizen-store; a dry run never does.
+6. Always write reports/retrain/round_<n>_<attempt>.json and .md (the gate report; <attempt> is
+   run<Actions run id> or local-<UTC time>, and an existing file is never overwritten). On
+   promotion (unless --dry-run): save the new model in models/production/, delete the old model
+   file, write latest.json and reports/production_model.json.
 
 A rejected batch is retried unchanged by the next round: data and training are deterministic, so
 only new features or parameters can change the outcome.
@@ -34,9 +37,11 @@ import sklearn
 from sklearn.ensemble import HistGradientBoostingClassifier
 
 from src import config
-from src.features import FEATURE_NAMES
+from src.features import WORDLIST_SHA256, feature_set, model_input
 from src.gate import decide, write_decision
-from src.model_loader import file_sha256, load_model, resolve_model_path
+from src.kaizen_store import prepare_copy, write_back
+from src.m1_snapshot import ARTIFACT_DIR_NAME
+from src.model_loader import ModelInfo, file_sha256, load_model, model_info, resolve_model_path
 from src.report import build_production_report
 from src.train import new_version, portable_path, setup_mlflow
 
@@ -84,9 +89,19 @@ def training_rows(train_fit: pd.DataFrame, pool: pd.DataFrame, families: list[st
     return pd.concat([train_fit, pool[pool["family"].isin(families)]], ignore_index=True)
 
 
-def fit_challenger(rows: pd.DataFrame, params: dict) -> HistGradientBoostingClassifier:
+def challenger_info() -> ModelInfo:
+    """How the retrained challenger is scored and served (config.RETRAIN_*)."""
+    version = config.RETRAIN_FEATURE_VERSION
+    return ModelInfo(version, float(config.RETRAIN_THRESHOLD), feature_set(version).names)
+
+
+def fit_challenger(
+    rows: pd.DataFrame, params: dict, feature_version: str | None = None
+) -> HistGradientBoostingClassifier:
+    """Fit HistGradientBoosting on the rows, featurized with the challenger's feature version."""
+    version = feature_version or config.RETRAIN_FEATURE_VERSION
     model = HistGradientBoostingClassifier(**params)
-    model.fit(rows[FEATURE_NAMES], (rows["label"] == "dga").astype(int))
+    model.fit(model_input(rows, version), (rows["label"] == "dga").astype(int))
     return model
 
 
@@ -145,6 +160,19 @@ def threshold_free_lines(decision: dict) -> list[str]:
     return lines
 
 
+def scoring_lines(decision: dict) -> list[str]:
+    """Each model's feature version and threshold (absent in decisions written before C2)."""
+    models = decision.get("models")
+    if not models:
+        return []
+    champion, challenger = models["champion"], models["challenger"]
+    return [
+        f"- Scoring: champion features `{champion['feature_version']}`, threshold "
+        f"{champion['threshold']}; challenger features `{challenger['feature_version']}`, "
+        f"threshold {challenger['threshold']}"
+    ]
+
+
 def summary_markdown(report: dict) -> str:
     """The gate report as Markdown (the PR body, and the job summary in the workflow)."""
     decision = report["decision"]
@@ -152,12 +180,15 @@ def summary_markdown(report: dict) -> str:
     lines = [
         f"## Retraining round {report['round']}: {verdict}",
         "",
+        f"- Attempt: `{report.get('attempt', '')}`"
+        + (" (dry run)" if report.get("dry_run") else ""),
         f"- New families: {', '.join(report['new_families'])}",
         f"- Earlier families: {', '.join(report['prior_families']) or 'none'}",
         f"- Training rows: {report['training_rows']} (train_fit {report['train_fit_rows']} + "
         f"phase-in pool {report['phase_in_rows']})",
         f"- Champion: `{report['champion']['version']}` ({report['champion']['model_type']}); "
         f"challenger: {config.RETRAIN_MODEL_TYPE} with fixed parameters",
+        *scoring_lines(decision),
         f"- Frozen eval set: {decision['eval_frozen']['rows']} rows, "
         f"sha256 `{decision['eval_frozen']['sha256'][:12]}`",
         f"- MLflow run: `{report['mlflow_run_id']}` "
@@ -194,9 +225,30 @@ def summary_markdown(report: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+KAIZEN_STORE_LABEL = "kaizen_store"  # how production_model.json names the committed store
+
+
 def store_label() -> str:
-    """How reports/production_model.json names the MLflow store holding the run."""
+    """How reports/production_model.json names a store other than the committed Kaizen store."""
     return "github_actions_artifact" if os.environ.get("GITHUB_ACTIONS") == "true" else "local"
+
+
+def attempt_id() -> str:
+    """Names one attempt at a round: run<id> in GitHub Actions, local-<UTC time> otherwise.
+
+    A rejected batch is retried under the same round number, so the attempt keeps report files and
+    branch names apart.
+    """
+    run_id = os.environ.get("GITHUB_RUN_ID")
+    if run_id:
+        return f"run{run_id}"
+    return "local-" + datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+
+
+def report_paths(reports_dir: Path, round_number: int, attempt: str) -> tuple[Path, Path]:
+    """The round report's JSON and Markdown files for one attempt."""
+    stem = f"round_{round_number}_{attempt}"
+    return reports_dir / f"{stem}.json", reports_dir / f"{stem}.md"
 
 
 # ---------------------------------------------------------------------------
@@ -222,6 +274,7 @@ def promote(
         old_model.unlink(missing_ok=True)  # rollback: revert the promotion PR (RUNBOOK.md)
 
     challenger = decision["metrics"]["challenger"]
+    info = challenger_info()
     latest = {
         "path": portable_path(model_path),
         "version": version,
@@ -230,7 +283,10 @@ def promote(
         "mlflow_run_id": run_id,
         "sklearn_version": sklearn.__version__,
         "python_version": ".".join(platform.python_version_tuple()[:2]),
-        "feature_names": list(FEATURE_NAMES),
+        "feature_version": info.feature_version,
+        "threshold": info.threshold,
+        "wordlist_sha256": WORDLIST_SHA256,
+        "feature_names": list(info.feature_names),
         "round": round_number,
         "phased_in_families": phased_in,
         "eval_frozen_sha256": decision["eval_frozen"]["sha256"],
@@ -260,8 +316,21 @@ def run_round(
     dry_run: bool = False,
     hgb_params: dict | None = None,
     expected_sha256: str | None = None,
+    kaizen_store_dir: Path | None = None,
+    kaizen_work_dir: Path = config.KAIZEN_WORK_DIR,
+    write_kaizen_store: bool = False,
+    attempt: str | None = None,
 ) -> dict | None:
-    """Run one round. Returns the round report, or None when every batch is phased in."""
+    """Run one round. Returns the round report, or None when every batch is phased in.
+
+    With kaizen_store_dir (src.retrain's command line passes config.KAIZEN_STORE_DIR), the run is
+    logged into a fresh relocated copy of that committed store (kaizen_work_dir). The copy is
+    written back only when write_kaizen_store is set and this is not a dry run, so the round's run
+    is appended to the store. Otherwise tracking_uri (default: the local store) is used.
+    The round report is written as round_<n>_<attempt>.json / .md and never overwrites an earlier
+    one, so a batch retried under the same round number keeps every earlier record.
+    """
+    attempt = attempt or attempt_id()
     pointer_path = production_dir / "latest.json"
     pointer = read_pointer(pointer_path)
     previous_round = int(pointer.get("round", 0))
@@ -279,8 +348,19 @@ def run_round(
     params = dict(config.HGB_PARAMS if hgb_params is None else hgb_params)
     champion, champion_meta = load_model(pointer_path)
 
-    tracking_uri = tracking_uri or config.mlflow_tracking_uri()
-    artifact_dir = artifact_dir or config.mlflow_artifact_dir()
+    json_path, md_path = report_paths(reports_dir, round_number, attempt)
+    for path in (json_path, md_path):
+        if path.exists():
+            raise FileExistsError(f"{path} exists: an earlier record is never overwritten")
+
+    if kaizen_store_dir is not None:
+        tracking_uri = prepare_copy(kaizen_work_dir, kaizen_store_dir)
+        artifact_dir = Path(kaizen_work_dir) / ARTIFACT_DIR_NAME
+        label = KAIZEN_STORE_LABEL
+    else:
+        tracking_uri = tracking_uri or config.mlflow_tracking_uri()
+        artifact_dir = artifact_dir or config.mlflow_artifact_dir()
+        label = store_label()
     print(f"MLflow store: {tracking_uri}")
     setup_mlflow(tracking_uri, artifact_dir, config.MLFLOW_KAIZEN_EXPERIMENT_NAME)
 
@@ -288,7 +368,16 @@ def run_round(
         start = time.perf_counter()
         challenger = fit_challenger(rows, params)
         train_time = time.perf_counter() - start
-        decision = decide(champion, challenger, parts["eval_frozen"], batch, prior, expected_sha256)
+        decision = decide(
+            champion,
+            challenger,
+            parts["eval_frozen"],
+            batch,
+            prior,
+            expected_sha256,
+            champion_info=model_info(champion_meta),
+            challenger_info=challenger_info(),
+        )
 
         mlflow.set_tags({"model_type": config.RETRAIN_MODEL_TYPE, "round": str(round_number)})
         mlflow.log_params(
@@ -299,6 +388,10 @@ def run_round(
                 "new_families": json.dumps(batch),
                 "prior_families": json.dumps(prior),
                 "champion_version": champion_meta["version"],
+                "champion_feature_version": decision["models"]["champion"]["feature_version"],
+                "champion_threshold": decision["models"]["champion"]["threshold"],
+                "feature_version": decision["models"]["challenger"]["feature_version"],
+                "threshold": decision["models"]["challenger"]["threshold"],
                 "train_rows": len(rows),
                 "train_fit_rows": len(parts["train_fit"]),
                 "phase_in_rows": len(rows) - len(parts["train_fit"]),
@@ -314,6 +407,7 @@ def run_round(
     applied = decision["promote"] and not dry_run
     report = {
         "round": round_number,
+        "attempt": attempt,
         "new_families": batch,
         "prior_families": prior,
         "promote": decision["promote"],
@@ -334,13 +428,17 @@ def run_round(
             challenger, production_dir, pointer, round_number, families, decision, run_id
         )
         report["model"] = {k: latest[k] for k in ("version", "sha256", "path")}
-        stores = [(store_label(), tracking_uri)]
-        production_report = build_production_report(pointer_path, stores)
+        production_report = build_production_report(pointer_path, [(label, tracking_uri)])
         write_decision(production_report, production_report_path)
 
+    written_back = kaizen_store_dir is not None and write_kaizen_store and not dry_run
+    report["kaizen_store_updated"] = written_back
     reports_dir.mkdir(parents=True, exist_ok=True)
-    write_decision(report, reports_dir / f"round_{round_number}.json")
-    (reports_dir / f"round_{round_number}.md").write_text(summary_markdown(report), "utf-8")
+    write_decision(report, json_path)
+    md_path.write_text(summary_markdown(report), "utf-8")
+    if written_back:
+        added = write_back(kaizen_work_dir, kaizen_store_dir)
+        print(f"Kaizen store: run {', '.join(added) or '(none)'} added to {kaizen_store_dir}")
 
     verdict = "PROMOTE" if decision["promote"] else "REJECT"
     print(f"Gate: {verdict}" + (" (dry run: models/production/ unchanged)" if dry_run else ""))
@@ -354,12 +452,15 @@ def write_github_outputs(report: dict | None, reports_dir: Path) -> None:
     output = os.environ.get("GITHUB_OUTPUT")
     if not output:
         return
-    values = {"promoted": "false", "round": "", "summary": ""}
+    values = {"promoted": "false", "round": "", "attempt": "", "summary": "", "report": ""}
     if report is not None:
+        json_path, md_path = report_paths(reports_dir, report["round"], report["attempt"])
         values = {
             "promoted": "true" if report["applied"] else "false",
             "round": str(report["round"]),
-            "summary": (reports_dir / f"round_{report['round']}.md").as_posix(),
+            "attempt": report["attempt"],
+            "summary": md_path.as_posix(),
+            "report": json_path.as_posix(),
         }
     with open(output, "a", encoding="utf-8") as f:
         for key, value in values.items():
@@ -371,14 +472,26 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="train, gate, log and write the round report, but never change models/production/",
+        help="train, gate, log and write the round report, but never change models/production/ "
+        "or the committed MLflow store",
+    )
+    parser.add_argument(
+        "--write-kaizen-store",
+        action="store_true",
+        help="append this real round's run to mlflow_kaizen/ (always done in GitHub Actions; "
+        "local runs leave it unchanged without this flag)",
     )
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
-    report = run_round(dry_run=args.dry_run)
+    in_actions = os.environ.get("GITHUB_ACTIONS") == "true"
+    report = run_round(
+        dry_run=args.dry_run,
+        kaizen_store_dir=config.KAIZEN_STORE_DIR,
+        write_kaizen_store=not args.dry_run and (in_actions or args.write_kaizen_store),
+    )
     write_github_outputs(report, config.RETRAIN_REPORTS_DIR)
 
 

@@ -392,6 +392,10 @@ stored numbers. The challenger is promoted only if all six criteria hold (thresh
 - **The decision JSON** lists every failed criterion with its values, delta and threshold, plus both
   models' metrics. ROC-AUC and PR-AUC are reported too, but **not gated**
   ([threshold-free metrics](#threshold-free-metrics)).
+- **ROC and PR curve points** (about 100 per curve) for both models, overall and for the new
+  families against all benign rows, with each model's operating point (`fpr`, `tpr` at its own
+  threshold), are in `decision.metrics.<model>.curves` for the slides. Reported only, never gated;
+  `new_families` is `null` in a round without new families.
 
 ### Retraining loop (Milestone 2)
 
@@ -402,15 +406,42 @@ stored numbers. The challenger is promoted only if all six criteria hold (thresh
    The parameters are fixed in `config.HGB_PARAMS` (deterministic, about 10 s per fit). They were
    chosen once by `scripts/select_hgb_params.py` (16 grid points, F1 on `validation`): the cheapest
    point within 0.001 of the best F1 (0.8902) was learning rate 0.1, 200 iterations, 63 leaves,
-   F1 0.8894.
+   F1 0.8894. Then set the challenger's threshold (below).
 3. **Gate** against the production model and **log** to MLflow (`dgalert-m2-kaizen`) in a copy of
    the committed store `mlflow_kaizen/`. Write the round report
    `reports/retrain/round_<n>_<attempt>.json` / `.md` (`<attempt>` is `run<Actions run id>` or
    `local-<UTC time>`; an earlier record is never overwritten).
 4. **On promotion** (not `--dry-run`): replace the model in `models/production/`, update
-   `latest.json` (`round`, `phased_in_families`, frozen hash, `feature_version`, `threshold`) and
-   `reports/production_model.json`. [RUNBOOK.md](RUNBOOK.md#roll-back-a-model) covers model
-   rollback.
+   `latest.json` (`round`, `phased_in_families`, frozen hash, `feature_version`, `threshold`,
+   `threshold_mode`, `target_fpr`, `validation_fpr`) and `reports/production_model.json`.
+   [RUNBOOK.md](RUNBOOK.md#roll-back-a-model) covers model rollback.
+
+**The challenger's threshold** (`config.RETRAIN_THRESHOLD_MODE`, `src/thresholds.py`):
+
+- **Why:** a fixed 0.5 mixes two things on a new family: whether the model *ranks* it above benign
+  domains, and whether its scores sit on the right side of 0.5. Round 1's challenger ranked
+  matsnu far better (ROC-AUC 0.1876 → 0.9298) but was rejected on the false-positive rate
+  (0.1066 → 0.1235) at 0.5. Each challenger should instead pick its own threshold for a declared
+  false-positive rate, on data the gate never sees.
+- **`"fixed"` (the current setting):** the challenger uses `RETRAIN_THRESHOLD` = 0.5, as in
+  Milestone 2. F6 switches the mode to `"target_fpr"`, in its own PR before the rounds that use it.
+- **`"target_fpr"`:** after training, the challenger scores the **validation split's benign rows**
+  (never the frozen eval set) and gets a threshold at which at most `TARGET_FPR` = 0.10 of them
+  are flagged. 0.10 was declared on 1 Dec, just below the M1 champion's frozen-set rate of 0.1066,
+  so a tuned model does not raise more false alarms than M1.
+- **Which threshold:** with n benign rows, at most k = floor(0.10 n) may be flagged. The (k+1)-th
+  highest benign score is the cut-off; it and every lower score stay benign. Every threshold
+  between the cut-off and the next higher benign score (1.0 if there is none) flags the same rows.
+  The slice asked for "the smallest threshold", but that interval is open at the bottom, so the
+  smallest is a float right on the cut-off, where any tiny change in a score flips a row. We take
+  the **midpoint, rounded to the fewest decimals (at most 6) that keep it strictly inside**: the
+  same validation rate with a margin on both sides. Rows tied at the cut-off stay benign together,
+  so the achieved rate can be below 0.10; it is recorded as `validation_fpr`. If the cut-off score
+  is already 1.0, no threshold can meet the target and the round stops with an error.
+- **Only the challenger is tuned.** The champion is always scored with the `threshold` in its own
+  `latest.json` (0.5 for the M1 gb).
+- The round report records the mode, target, achieved rate and number of validation benign rows
+  (`threshold_selection`), and MLflow logs `threshold_mode`, `target_fpr` and `validation_fpr`.
 
 ```powershell
 venv\Scripts\python -m src.prepare_data
@@ -817,7 +848,9 @@ The live calls are in [Quick start, step 5](#5-deployment).
 - **False alarms dominate when DGA is rare.** gb's false-positive rate is **0.1066** (1 − benign
   recall 0.8934). In 10,000 domains with 1% DGA, gb finds about 89 of the 100 (`recall_seen`
   0.8853) but flags about 1,055 of the 9,900 benign ones: only about 7.7% of alerts are real
-  (88.53 / (88.53 + 1055.34) = 0.0774). A threshold tuned on validation is planned.
+  (88.53 / (88.53 + 1055.34) = 0.0774). Retraining can choose the threshold on validation for a
+  target false-positive rate ([retraining loop](#retraining-loop-milestone-2)); it is switched on
+  in F6.
 - **Tranco label noise:** Tranco ranks popularity, not safety, so its long tail includes
   machine-generated-looking names that may be malicious (e.g. `zpsczg.cn`, flagged in round 1). Part
   of the 0.1066 may be label noise; how much is not measured.
@@ -861,8 +894,9 @@ On pushes to `main` and `v*` tags, `build` pushes **the image it just tested** t
 | `tests/test_prepare_retrain.py` | hash rule, no shared labels, shares per family, stable membership, M1 counts unchanged, frozen report and hash |
 | `tests/test_train.py` | tiny training run, MLflow runs, `latest.json` promotion, reports, committed store refused |
 | `tests/test_m1_snapshot.py` | snapshot hash unchanged, relocated copy, `reports/` rebuilt equal, production report matches the pointer |
-| `tests/test_gate.py` | promote; reject on each criterion alone; boundaries; earlier-family criterion; AUCs reported but never gated; end to end |
-| `tests/test_retrain.py` | batch planning; promotion, rejection and dry run on a small setup; a second round; what a promoted and a rejected real round write to the store; dry and local runs leave it unchanged; records never overwritten |
+| `tests/test_gate.py` | promote; reject on each criterion alone; boundaries; earlier-family criterion; AUCs reported but never gated; ROC / PR curve points and operating points, `null` without new families; end to end |
+| `tests/test_retrain.py` | batch planning; promotion, rejection and dry run on a small setup; a second round; what a promoted and a rejected real round write to the store; dry and local runs leave it unchanged; records never overwritten; threshold modes (fixed never reads validation, `target_fpr` chooses on validation benign rows only, the champion is never re-tuned) |
+| `tests/test_thresholds.py` | `choose_threshold`: hand-computed examples, ties, target 0 and 1, a benign score of 1.0, the rounding fallback, exact `k` for float targets, properties on random scores |
 | `tests/test_retrain_workflow.py` | `retrain.yml`: dry-run defaults, `main` only, permissions, a PR for every real round (promoted or rejected) without duplicates, nothing under `.github/`, token and reviewer |
 | `tests/test_kaizen_store.py` | the committed `mlflow_kaizen/` store: round 1 matches its report, relocated copies only, two rounds appended and read back, `src.report` finds a run there, the view command |
 | `tests/test_ablation.py` | the 2 x 2 grid, feature sets, M1 parameters, deterministic report, MLflow runs |

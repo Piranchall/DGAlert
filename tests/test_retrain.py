@@ -22,6 +22,7 @@ from src import config, retrain
 from src import gate as gate_module
 from src.explain import build_explainer
 from src.features import FEATURE_NAMES, WORDLIST_SHA256, extract_features
+from src.metrics import dga_probability
 from src.model_loader import file_sha256, load_model
 from src.prepare_retrain import content_hash
 from src.retrain import (
@@ -32,6 +33,7 @@ from src.retrain import (
     training_rows,
     write_github_outputs,
 )
+from src.thresholds import choose_threshold
 
 SMALL_HGB = {"max_iter": 20, "early_stopping": False, "random_state": config.SEED}
 CHAMPION_VERSION = "champion_v0"
@@ -73,6 +75,25 @@ def processed(tmp_path_factory: pytest.TempPathFactory) -> Path:
     rows[~held & ~evaluation].to_parquet(out / config.TRAIN_FIT_PATH.name, index=False)
     rows[held & ~evaluation].to_parquet(out / config.PHASE_IN_POOL_PATH.name, index=False)
     rows[evaluation].reset_index(drop=True).to_parquet(out / config.EVAL_FROZEN_PATH.name)
+
+    # Validation split (F1, read only in "target_fpr" mode): further sample rows, so the files
+    # above stay exactly as before.
+    used = set(rows["domain"])
+    benign_all = pd.read_csv(config.TRANCO_SAMPLE_PATH)
+    fresh_benign = benign_all[~benign_all["domain"].isin(used)].sample(300, random_state=11)
+    fresh_dga = dga[(dga["family"] == "chinad") & ~dga["domain"].isin(used)].sample(
+        100, random_state=12
+    )
+    validation = featurized(
+        pd.concat(
+            [
+                fresh_benign[["domain"]].assign(family="benign", label="benign"),
+                fresh_dga[["domain", "family"]].assign(label="dga"),
+            ],
+            ignore_index=True,
+        )
+    )
+    validation.to_parquet(out / config.VALIDATION_PATH.name, index=False)
     return out
 
 
@@ -216,6 +237,13 @@ def test_promotion_replaces_the_production_model(
     # C2: how the promoted model is scored and served
     assert latest["feature_version"] == config.RETRAIN_FEATURE_VERSION == "v1"
     assert latest["threshold"] == config.RETRAIN_THRESHOLD == 0.5
+    # F1: the default "fixed" mode records how the threshold was set
+    assert config.RETRAIN_THRESHOLD_MODE == "fixed"
+    assert (latest["threshold_mode"], latest["target_fpr"], latest["validation_fpr"]) == (
+        "fixed",
+        None,
+        None,
+    )
     assert latest["wordlist_sha256"] == WORDLIST_SHA256
     assert report["decision"]["models"]["challenger"] == {"feature_version": "v1", "threshold": 0.5}
     # Old model deleted, new one next to latest.json; the loader accepts it (sha256 checked).
@@ -548,3 +576,132 @@ def test_threshold_free_metrics_are_logged_to_mlflow_but_old_decisions_still_ren
     # a decision written before S14 (no threshold_free) gives no table instead of failing
     old = {k: v for k, v in scores.items() if k != "threshold_free"}
     assert retrain.threshold_free_lines({"metrics": {"champion": old, "challenger": old}}) == []
+
+
+# ---------------------------------------------------------------------------
+# Threshold mode (F1)
+# ---------------------------------------------------------------------------
+
+
+def test_config_declares_the_threshold_mode_and_target() -> None:
+    assert config.RETRAIN_THRESHOLD_MODE == "fixed"  # F6 switches it to "target_fpr"
+    assert config.TARGET_FPR == 0.10
+    assert set(config.RETRAIN_THRESHOLD_MODES) == {"fixed", "target_fpr"}
+
+
+def test_fixed_mode_keeps_the_threshold_and_never_reads_validation(
+    tmp_path: Path,
+    processed: Path,
+    production: Path,
+    store: dict,
+    eval_hash: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse(*args, **kwargs):
+        raise AssertionError("fixed mode must not read the validation split")
+
+    monkeypatch.setattr(retrain, "load_validation", refuse)
+    report = round_in(tmp_path, processed, production, store, eval_hash, dry_run=True)
+    assert report["threshold_selection"] == {
+        "mode": "fixed",
+        "threshold": 0.5,
+        "target_fpr": None,
+        "validation_fpr": None,
+        "validation_benign_rows": None,
+    }
+    assert report["decision"]["models"]["challenger"]["threshold"] == 0.5
+    assert "- Challenger threshold: 0.5 (fixed)" in summary_markdown(report)
+    run = mlflow.MlflowClient(store["tracking_uri"]).get_run(report["mlflow_run_id"])
+    assert run.data.params["threshold_mode"] == "fixed"
+    assert "target_fpr" not in run.data.params and "validation_fpr" not in run.data.metrics
+
+
+def test_target_fpr_mode_chooses_the_threshold_on_validation_benign_rows_only(
+    tmp_path: Path,
+    processed: Path,
+    production: Path,
+    store: dict,
+    eval_hash: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    monkeypatch.setattr(config, "RETRAIN_THRESHOLD_MODE", "target_fpr")
+    seen_inputs: list[int] = []
+
+    def spy(p_benign, target_fpr):
+        seen_inputs.append(len(p_benign))
+        return choose_threshold(p_benign, target_fpr)
+
+    monkeypatch.setattr(retrain, "choose_threshold", spy)
+    force_verdict(monkeypatch, promote=True)
+    report = round_in(tmp_path, processed, production, store, eval_hash)
+
+    validation = pd.read_parquet(processed / config.VALIDATION_PATH.name)
+    benign = validation[validation["label"] == "benign"]
+    eval_frozen = pd.read_parquet(processed / config.EVAL_FROZEN_PATH.name)
+    # chosen once, on the validation split's benign rows: never on the frozen eval set
+    assert seen_inputs == [len(benign)]
+    assert len(benign) != (eval_frozen["label"] == "benign").sum()
+
+    model, latest = load_model(production / "latest.json")
+    expected, achieved = choose_threshold(dga_probability(model, benign, "v1"), config.TARGET_FPR)
+    selection = report["threshold_selection"]
+    assert selection == {
+        "mode": "target_fpr",
+        "threshold": expected,
+        "target_fpr": 0.10,
+        "validation_fpr": achieved,
+        "validation_benign_rows": len(benign),
+    }
+    assert achieved <= config.TARGET_FPR
+    # the gate, latest.json and the summary use the chosen threshold
+    assert report["decision"]["models"]["challenger"]["threshold"] == expected
+    assert latest["threshold"] == expected
+    assert latest["threshold_mode"] == "target_fpr"
+    assert (latest["target_fpr"], latest["validation_fpr"]) == (0.10, achieved)
+    curves = report["decision"]["metrics"]["challenger"]["curves"]
+    assert curves["overall"]["operating_point"]["threshold"] == expected
+    assert f"for a target false-positive rate of 0.1 (achieved {achieved:.4f})" in (
+        summary_markdown(report)
+    )
+    run = mlflow.MlflowClient(store["tracking_uri"]).get_run(report["mlflow_run_id"])
+    assert run.data.params["threshold_mode"] == "target_fpr"
+    assert run.data.params["target_fpr"] == "0.1"
+    assert run.data.metrics["validation_fpr"] == achieved
+
+
+def test_the_champion_threshold_is_never_retuned(
+    tmp_path: Path,
+    processed: Path,
+    production: Path,
+    store: dict,
+    eval_hash: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The champion keeps the threshold in its own latest.json (here 0.37), in either mode.
+    pointer = production / "latest.json"
+    latest = json.loads(pointer.read_text(encoding="utf-8"))
+    pointer.write_text(json.dumps({**latest, "threshold": 0.37}), encoding="utf-8")
+    monkeypatch.setattr(config, "RETRAIN_THRESHOLD_MODE", "target_fpr")
+    report = round_in(tmp_path, processed, production, store, eval_hash, dry_run=True)
+    assert report["decision"]["models"]["champion"]["threshold"] == 0.37
+    champion_curves = report["decision"]["metrics"]["champion"]["curves"]
+    assert champion_curves["overall"]["operating_point"]["threshold"] == 0.37
+    assert report["threshold_selection"]["threshold"] != 0.37
+
+
+def test_unknown_threshold_mode_raises(
+    tmp_path: Path,
+    processed: Path,
+    production: Path,
+    store: dict,
+    eval_hash: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(config, "RETRAIN_THRESHOLD_MODE", "tuned_on_eval")
+    with pytest.raises(ValueError, match="unknown RETRAIN_THRESHOLD_MODE"):
+        round_in(tmp_path, processed, production, store, eval_hash, dry_run=True)
+
+
+def test_threshold_line_is_absent_for_reports_written_before_f1() -> None:
+    assert retrain.threshold_lines({}) == []

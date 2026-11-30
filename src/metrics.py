@@ -14,7 +14,12 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-from sklearn.metrics import average_precision_score, roc_auc_score
+from sklearn.metrics import (
+    average_precision_score,
+    precision_recall_curve,
+    roc_auc_score,
+    roc_curve,
+)
 
 from src import config
 from src.features import DEFAULT_FEATURE_VERSION, model_input
@@ -47,6 +52,44 @@ def against_benign(df: pd.DataFrame, p: np.ndarray, families: list[str]) -> dict
         **threshold_free(positive[rows].astype(int), p[rows]),
         "positives": int(positive.sum()),
         "benign": int(is_benign.sum()),
+    }
+
+
+CURVE_POINTS = 100  # at most this many points per reported curve
+CURVE_DIGITS = 6
+
+
+def _thin(*arrays: np.ndarray, points: int) -> list[list[float]]:
+    """About `points` points at evenly spaced indices of the full curve, both ends included."""
+    idx = np.unique(np.linspace(0, len(arrays[0]) - 1, points).round().astype(int))
+    return [[round(float(v), CURVE_DIGITS) for v in a[idx]] for a in arrays]
+
+
+def curves(
+    y: pd.Series | np.ndarray, p: np.ndarray, threshold: float, points: int = CURVE_POINTS
+) -> dict[str, Any] | None:
+    """ROC and PR curve points (coordinates only) and the model's operating point at its threshold.
+
+    The points are exact points of sklearn's full curves, thinned to about `points`; thresholds
+    are left out (roc_curve's first one is inf, which JSON cannot hold). None when the rows hold
+    only one class. Reported for the slides, never a gate criterion.
+    """
+    y = np.asarray(y).astype(int)
+    if len(np.unique(y)) < 2:
+        return None
+    fpr, tpr, _ = roc_curve(y, p)
+    precision, recall, _ = precision_recall_curve(y, p)
+    roc_fpr, roc_tpr = _thin(fpr, tpr, points=points)
+    pr_recall, pr_precision = _thin(recall, precision, points=points)
+    flagged = p >= threshold
+    return {
+        "roc": {"fpr": roc_fpr, "tpr": roc_tpr},
+        "pr": {"recall": pr_recall, "precision": pr_precision},
+        "operating_point": {
+            "threshold": float(threshold),
+            "fpr": round(float(flagged[y == 0].mean()), CURVE_DIGITS),
+            "tpr": round(float(flagged[y == 1].mean()), CURVE_DIGITS),
+        },
     }
 
 

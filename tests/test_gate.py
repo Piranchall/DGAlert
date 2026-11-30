@@ -16,6 +16,7 @@ from sklearn.ensemble import GradientBoostingClassifier
 
 from src import config
 from src import gate as gate_module
+from src import metrics as metrics_module
 from src.features import FEATURE_NAMES, extract_features
 from src.gate import committed_sha256, decide, write_decision
 from src.model_loader import ModelInfo
@@ -351,3 +352,57 @@ def test_end_to_end_with_real_models() -> None:
     matsnu_rows = eval_frozen.loc[eval_frozen["family"] == "matsnu", FEATURE_NAMES]
     proba = challenger.predict_proba(matsnu_rows)[:, 1]
     assert new["challenger"] == round(float((proba >= config.DGA_THRESHOLD).mean()), 6)
+
+
+# ---------------------------------------------------------------------------
+# ROC and PR curve points with each model's operating point (F1, reported only)
+# ---------------------------------------------------------------------------
+
+
+def test_curves_are_reported_with_each_models_operating_point() -> None:
+    decision = run(model(new_tp=50))
+    champion = decision["metrics"]["champion"]["curves"]
+    challenger = decision["metrics"]["challenger"]["curves"]
+    # Champion: 10 of 200 benign flagged; 180 + 10 + 80 of 400 DGA rows; 10 of 100 matsnu rows.
+    assert champion["overall"]["operating_point"] == {"threshold": 0.5, "fpr": 0.05, "tpr": 0.675}
+    assert champion["new_families"]["operating_point"] == {
+        "threshold": 0.5,
+        "fpr": 0.05,
+        "tpr": 0.1,
+    }
+    assert challenger["new_families"]["operating_point"]["tpr"] == 0.5
+    for part in ("overall", "new_families"):
+        roc, pr = challenger[part]["roc"], challenger[part]["pr"]
+        assert (roc["fpr"][0], roc["tpr"][0]) == (0.0, 0.0)
+        assert (roc["fpr"][-1], roc["tpr"][-1]) == (1.0, 1.0)
+        assert len(roc["fpr"]) == len(roc["tpr"]) and len(pr["recall"]) == len(pr["precision"])
+    json.dumps(decision, allow_nan=False)  # valid JSON: no inf thresholds
+
+
+def test_curves_have_about_100_points_and_are_deterministic() -> None:
+    rng = np.random.default_rng(0)
+    y = rng.integers(0, 2, 5000)
+    p = np.clip(rng.normal(0.35 + 0.3 * y, 0.2), 0, 1)
+    first = metrics_module.curves(y, p, 0.5)
+    assert first == metrics_module.curves(y, p, 0.5)
+    assert 90 <= len(first["roc"]["fpr"]) <= metrics_module.CURVE_POINTS
+    assert 90 <= len(first["pr"]["recall"]) <= metrics_module.CURVE_POINTS
+    assert first["roc"]["fpr"] == sorted(first["roc"]["fpr"])  # thinning keeps the curve order
+    assert first["operating_point"]["tpr"] == round(float((p[y == 1] >= 0.5).mean()), 6)
+
+
+def test_curves_are_none_for_one_class_and_for_a_round_without_new_families() -> None:
+    assert metrics_module.curves(np.zeros(5), np.linspace(0, 1, 5), 0.5) is None
+    # F3's robustness baseline round has no new families: no curve, no error.
+    scores = gate_module.score(CHAMPION, V1, EVAL, [], PRIOR)
+    assert scores["curves"]["new_families"] is None
+    assert scores["curves"]["overall"] is not None
+
+
+def test_curves_never_change_the_decision(monkeypatch: pytest.MonkeyPatch) -> None:
+    challenger = model(new_tp=50)
+    with_curves = run(challenger)
+    monkeypatch.setattr(gate_module, "curves", lambda *args, **kwargs: None)
+    without = run(challenger)
+    assert without["reasons"] == with_curves["reasons"]
+    assert without["promote"] == with_curves["promote"]

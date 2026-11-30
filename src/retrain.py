@@ -4,7 +4,10 @@
    and phased_in_families.
 2. Take the next batch from config.PHASE_IN_BATCHES; stop if every batch is phased in.
 3. Train HistGradientBoostingClassifier with the fixed config.HGB_PARAMS on train_fit plus the
-   phase-in pool rows of every phased-in family (earlier ones and this batch).
+   phase-in pool rows of every phased-in family (earlier ones and this batch). Set the challenger's
+   threshold (config.RETRAIN_THRESHOLD_MODE): "fixed" keeps config.RETRAIN_THRESHOLD; "target_fpr"
+   chooses it on the validation split's benign rows for config.TARGET_FPR (src.thresholds), before
+   the gate runs and never on the frozen eval set. The champion keeps its own recorded threshold.
 4. Run the promotion gate (src.gate) against the production model on the frozen eval set.
 5. Log the run to MLflow (experiment config.MLFLOW_KAIZEN_EXPERIMENT_NAME) in a relocated copy of
    the committed store mlflow_kaizen/ (src.kaizen_store). A real round writes the copy back, so its
@@ -41,8 +44,10 @@ from src.features import WORDLIST_SHA256, feature_set, model_input
 from src.gate import decide, write_decision
 from src.kaizen_store import prepare_copy, write_back
 from src.m1_snapshot import ARTIFACT_DIR_NAME
+from src.metrics import dga_probability
 from src.model_loader import ModelInfo, file_sha256, load_model, model_info, resolve_model_path
 from src.report import build_production_report
+from src.thresholds import choose_threshold
 from src.train import new_version, portable_path, setup_mlflow
 
 GATE_DECISION_FILE = "gate_decision.json"  # MLflow artifact name
@@ -89,10 +94,56 @@ def training_rows(train_fit: pd.DataFrame, pool: pd.DataFrame, families: list[st
     return pd.concat([train_fit, pool[pool["family"].isin(families)]], ignore_index=True)
 
 
-def challenger_info() -> ModelInfo:
-    """How the retrained challenger is scored and served (config.RETRAIN_*)."""
+def challenger_info(threshold: float | None = None) -> ModelInfo:
+    """How the retrained challenger is scored and served (config.RETRAIN_*).
+
+    threshold: the one chosen in "target_fpr" mode; None means config.RETRAIN_THRESHOLD.
+    """
     version = config.RETRAIN_FEATURE_VERSION
-    return ModelInfo(version, float(config.RETRAIN_THRESHOLD), feature_set(version).names)
+    value = config.RETRAIN_THRESHOLD if threshold is None else threshold
+    return ModelInfo(version, float(value), feature_set(version).names)
+
+
+def load_validation(processed_dir: Path) -> pd.DataFrame:
+    """The validation split from src.prepare_retrain (only "target_fpr" mode reads it)."""
+    file = processed_dir / config.VALIDATION_PATH.name
+    if not file.exists():
+        raise FileNotFoundError(f"{file} is missing: run python -m src.prepare_retrain first")
+    return pd.read_parquet(file)
+
+
+def challenger_scoring(model: Any, processed_dir: Path) -> tuple[ModelInfo, dict[str, Any]]:
+    """The challenger's feature version and threshold, and how the threshold was set.
+
+    "fixed": config.RETRAIN_THRESHOLD, and the validation split is not read. "target_fpr": the
+    threshold from src.thresholds.choose_threshold on the P(dga) of the validation split's benign
+    rows, at config.TARGET_FPR. Only the challenger is tuned; the champion is always scored with
+    the threshold recorded in its own latest.json.
+    """
+    mode = config.RETRAIN_THRESHOLD_MODE
+    if mode not in config.RETRAIN_THRESHOLD_MODES:
+        raise ValueError(f"unknown RETRAIN_THRESHOLD_MODE {mode!r}")
+    if mode == "fixed":
+        info = challenger_info()
+        return info, {
+            "mode": mode,
+            "threshold": info.threshold,
+            "target_fpr": None,
+            "validation_fpr": None,
+            "validation_benign_rows": None,
+        }
+    validation = load_validation(processed_dir)
+    benign = validation[validation["label"] == "benign"]
+    p_benign = dga_probability(model, benign, config.RETRAIN_FEATURE_VERSION)
+    threshold, achieved = choose_threshold(p_benign, config.TARGET_FPR)
+    info = challenger_info(threshold)
+    return info, {
+        "mode": mode,
+        "threshold": info.threshold,
+        "target_fpr": config.TARGET_FPR,
+        "validation_fpr": achieved,
+        "validation_benign_rows": len(benign),
+    }
 
 
 def fit_challenger(
@@ -173,6 +224,21 @@ def scoring_lines(decision: dict) -> list[str]:
     ]
 
 
+def threshold_lines(report: dict) -> list[str]:
+    """How the challenger's threshold was set (absent in reports written before F1)."""
+    selection = report.get("threshold_selection")
+    if not selection:
+        return []
+    if selection["mode"] == "fixed":
+        return [f"- Challenger threshold: {selection['threshold']} (fixed)"]
+    return [
+        f"- Challenger threshold: {selection['threshold']}, chosen on "
+        f"{selection['validation_benign_rows']} validation benign rows for a target "
+        f"false-positive rate of {selection['target_fpr']} (achieved "
+        f"{selection['validation_fpr']:.4f}); the champion keeps its own threshold"
+    ]
+
+
 def summary_markdown(report: dict) -> str:
     """The gate report as Markdown (the PR body, and the job summary in the workflow)."""
     decision = report["decision"]
@@ -189,6 +255,7 @@ def summary_markdown(report: dict) -> str:
         f"- Champion: `{report['champion']['version']}` ({report['champion']['model_type']}); "
         f"challenger: {config.RETRAIN_MODEL_TYPE} with fixed parameters",
         *scoring_lines(decision),
+        *threshold_lines(report),
         f"- Frozen eval set: {decision['eval_frozen']['rows']} rows, "
         f"sha256 `{decision['eval_frozen']['sha256'][:12]}`",
         f"- MLflow run: `{report['mlflow_run_id']}` "
@@ -214,6 +281,12 @@ def summary_markdown(report: dict) -> str:
     lines += ["", "| Phased-in family | Champion recall | Challenger recall |", "|---|---|---|"]
     lines += [f"| {f} | {champion[f]:.4f} | {challenger[f]:.4f} |" for f in families]
     lines += threshold_free_lines(decision)
+    if "curves" in decision["metrics"]["challenger"]:
+        lines += [
+            "",
+            "ROC and PR curve points with each model's operating point (reported, not gated) are "
+            "in the JSON report under `decision.metrics.<model>.curves`.",
+        ]
     if report.get("applied"):
         lines += [
             "",
@@ -264,8 +337,14 @@ def promote(
     phased_in: list[str],
     decision: dict,
     run_id: str,
+    info: ModelInfo | None = None,
+    selection: dict | None = None,
 ) -> dict:
-    """Save the model next to latest.json, delete the old model file, write latest.json."""
+    """Save the model next to latest.json, delete the old model file, write latest.json.
+
+    info / selection: the challenger's scoring and how its threshold was set (challenger_scoring);
+    by default the "fixed" mode's.
+    """
     version = new_version(production_dir)
     model_path = production_dir / f"model_{version}.joblib"
     joblib.dump(model, model_path, compress=3)
@@ -274,7 +353,8 @@ def promote(
         old_model.unlink(missing_ok=True)  # rollback: revert the promotion PR (RUNBOOK.md)
 
     challenger = decision["metrics"]["challenger"]
-    info = challenger_info()
+    info = info or challenger_info()
+    selection = selection or {"mode": "fixed", "target_fpr": None, "validation_fpr": None}
     latest = {
         "path": portable_path(model_path),
         "version": version,
@@ -285,6 +365,9 @@ def promote(
         "python_version": ".".join(platform.python_version_tuple()[:2]),
         "feature_version": info.feature_version,
         "threshold": info.threshold,
+        "threshold_mode": selection["mode"],
+        "target_fpr": selection["target_fpr"],
+        "validation_fpr": selection["validation_fpr"],
         "wordlist_sha256": WORDLIST_SHA256,
         "feature_names": list(info.feature_names),
         "round": round_number,
@@ -368,6 +451,8 @@ def run_round(
         start = time.perf_counter()
         challenger = fit_challenger(rows, params)
         train_time = time.perf_counter() - start
+        # The threshold is fixed here, before the gate sees the frozen eval set.
+        info, selection = challenger_scoring(challenger, processed_dir)
         decision = decide(
             champion,
             challenger,
@@ -376,7 +461,7 @@ def run_round(
             prior,
             expected_sha256,
             champion_info=model_info(champion_meta),
-            challenger_info=challenger_info(),
+            challenger_info=info,
         )
 
         mlflow.set_tags({"model_type": config.RETRAIN_MODEL_TYPE, "round": str(round_number)})
@@ -392,13 +477,26 @@ def run_round(
                 "champion_threshold": decision["models"]["champion"]["threshold"],
                 "feature_version": decision["models"]["challenger"]["feature_version"],
                 "threshold": decision["models"]["challenger"]["threshold"],
+                "threshold_mode": selection["mode"],
+                **(
+                    {"target_fpr": selection["target_fpr"]}
+                    if selection["target_fpr"] is not None
+                    else {}
+                ),
                 "train_rows": len(rows),
                 "train_fit_rows": len(parts["train_fit"]),
                 "phase_in_rows": len(rows) - len(parts["train_fit"]),
                 "eval_frozen_sha256": decision["eval_frozen"]["sha256"],
             }
         )
-        mlflow.log_metrics({**flat_metrics(decision), "train_time_s": train_time})
+        threshold_metrics = (
+            {}
+            if selection["validation_fpr"] is None
+            else {"validation_fpr": selection["validation_fpr"]}
+        )
+        mlflow.log_metrics(
+            {**flat_metrics(decision), **threshold_metrics, "train_time_s": train_time}
+        )
         per_family = {"eval_frozen": decision["metrics"]["challenger"]["per_family_recall"]}
         mlflow.log_dict(per_family, config.PER_FAMILY_FILE)
         mlflow.log_dict(decision, GATE_DECISION_FILE)
@@ -419,13 +517,22 @@ def run_round(
         "training_rows": len(rows),
         "train_fit_rows": len(parts["train_fit"]),
         "phase_in_rows": len(rows) - len(parts["train_fit"]),
+        "threshold_selection": selection,
         "mlflow_run_id": run_id,
         "mlflow_experiment": config.MLFLOW_KAIZEN_EXPERIMENT_NAME,
         "decision": decision,
     }
     if applied:
         latest = promote(
-            challenger, production_dir, pointer, round_number, families, decision, run_id
+            challenger,
+            production_dir,
+            pointer,
+            round_number,
+            families,
+            decision,
+            run_id,
+            info=info,
+            selection=selection,
         )
         report["model"] = {k: latest[k] for k in ("version", "sha256", "path")}
         production_report = build_production_report(pointer_path, [(label, tracking_uri)])

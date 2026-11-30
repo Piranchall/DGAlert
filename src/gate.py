@@ -16,7 +16,9 @@ src.config, boundaries inclusive):
 
 ROC-AUC and PR-AUC (src.metrics) are reported for both models, overall and for the new and the
 earlier families against all benign rows, but they are not criteria: they show whether a model
-ranks a family correctly independently of the threshold.
+ranks a family correctly independently of the threshold. So are the ROC and PR curve points (about
+100 per curve) with each model's operating point at its own threshold, overall and for the new
+families (metrics.<model>.curves in the decision JSON, for the slides).
 
 All criteria are always evaluated, so a rejection lists every reason. Retraining (S11) promotes
 through decide(); src.train.promote_if_better stays for reproducing Milestone 1.
@@ -31,7 +33,7 @@ from sklearn.metrics import f1_score, precision_score, recall_score
 
 from src import config
 from src.features import features_for_domain
-from src.metrics import against_benign, dga_probability, threshold_free
+from src.metrics import against_benign, curves, dga_probability, threshold_free
 from src.model_loader import ModelInfo
 from src.prepare_retrain import content_hash
 
@@ -100,7 +102,28 @@ def score(
             if prior.any()
             else None,
         },
+        # Reported only (for the slides): ROC and PR curve points and the operating point at the
+        # model's own threshold, overall and for the new families against all benign rows. None
+        # for new_families in a round without new families (the robustness baseline, F3).
+        "curves": {
+            "overall": curves(y, p, info.threshold),
+            "new_families": _new_family_curves(eval_frozen, p, new_families, info.threshold),
+        },
     }
+
+
+def _new_family_curves(
+    eval_frozen: pd.DataFrame, p: Any, new_families: list[str], threshold: float
+) -> dict[str, Any] | None:
+    """Curves of the new families' DGA rows against all benign rows (None without new families)."""
+    if not new_families:
+        return None
+    is_benign = (eval_frozen["label"] == "benign").to_numpy()
+    positive = (
+        (eval_frozen["label"] == "dga") & eval_frozen["family"].isin(new_families)
+    ).to_numpy()
+    rows = is_benign | positive
+    return curves(positive[rows], p[rows], threshold)
 
 
 def _auc_only(scores: dict[str, Any]) -> dict[str, float | None]:
@@ -276,6 +299,7 @@ def _rounded_scores(scores: dict[str, Any]) -> dict[str, Any]:
             part: None if values is None else {k: _round(v) for k, v in values.items()}
             for part, values in scores["threshold_free"].items()
         },
+        "curves": scores["curves"],  # already rounded by src.metrics.curves
     }
 
 

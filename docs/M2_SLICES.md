@@ -4,7 +4,9 @@ Each slice is one GitHub issue, one branch, one pull request, reviewed and merge
 member. In Claude Code, start a fresh session and say: `Do slice S3 from docs/M2_SLICES.md.`
 `CLAUDE.md` holds the workflow every slice follows.
 
-Decisions already taken: Python **3.13** stays (our decision: the pinned numpy 2.5.4 and shap 0.54.1 need Python >= 3.12); deployment on
+Decisions already taken: Python **3.13** stays (we pinned the newest releases when the project started; numpy 2.5.4,
+shap 0.54.1 and scipy 1.18.1 declare Requires-Python >=3.12, so Python 3.11, the course's listed
+version, would need older pins, which we have not tested; instructor confirmation pending); deployment on
 **Render** pulling a prebuilt image from **GHCR**; monitoring endpoint is **`/stats`**.
 
 ## Overview
@@ -308,8 +310,10 @@ D3 undocumented proposal deviations, D4 UMUDGA citation venue, D6 group-of-two n
   - **Project Focus** section: what (KaizenML retraining against drift, with explainability as the
     secondary focus), why it fits, what is built and compared, how it will be demonstrated.
   - Deployment, monitoring and retraining sections (if not already added by S7 and S11).
-  - **Changes since the proposal**: Python 3.13 instead of 3.11 (our decision: the pinned numpy 2.5.4 and shap
-    0.54.1 need Python >= 3.12);
+  - **Changes since the proposal**: Python 3.13 instead of 3.11 (we pinned the newest releases when the project
+    started; numpy 2.5.4, shap 0.54.1 and scipy 1.18.1 declare Requires-Python >=3.12, so Python
+    3.11, the course's listed version, would need older pins, which we have not tested; instructor
+    confirmation pending);
     committed sample instead of downloading in `prepare_data`; chrmor dataset not used; SQLite
     MLflow store; `.joblib`; `/stats` instead of `/metrics`; fresh Tranco per retrain dropped; gate
     redesigned, with the evidence.

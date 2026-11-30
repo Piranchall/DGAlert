@@ -61,9 +61,15 @@ Built from the pull requests merged into `main` for the slices in `docs/M2_SLICE
 | S11 Retraining loop | [#42](https://github.com/Piranchall/DGAlert/pull/42) | `feat/retrain-loop` | Muhammad Hussain | Piranchal Mukesh | Piranchal Mukesh | 2026-11-25 | `src/retrain.py`, `retrain.yml`, fixed HGB parameters |
 | S12 Feature-set ablation | [#43](https://github.com/Piranchall/DGAlert/pull/43) | `feat/ablation` | Muhammad Hussain | Piranchal Mukesh | Piranchal Mukesh | 2026-11-25 | `scripts/ablation.py`, `reports/ablation.json` |
 | S13 M2 documentation | [#44](https://github.com/Piranchall/DGAlert/pull/44) | `docs/m2-docs` | Muhammad Hussain | Piranchal Mukesh | Piranchal Mukesh | 2026-11-25 | README (Project Focus, changes since the proposal, corrections), `AI_USAGE.md`, this table |
+| M2 wrap-up | [#45](https://github.com/Piranchall/DGAlert/pull/45) | `docs/m2-wrapup` | Muhammad Hussain; each reflection by its member | Piranchal Mukesh | Piranchal Mukesh | 2026-11-26 | S13 row, Python wording, round 1 rejection report committed, Milestone 2 reflections |
+| S14 Threshold-free metrics | [#46](https://github.com/Piranchall/DGAlert/pull/46) | `feat/roc-auc` | Piranchal Mukesh | Muhammad Hussain | Muhammad Hussain | 2026-11-26 | `src/metrics.py`, `reports/m1_auc.json`, ROC-AUC / PR-AUC in gate reports |
+| S15 Video demo walkthrough | [#47](https://github.com/Piranchall/DGAlert/pull/47) | `docs/demo-walkthrough` | Muhammad Hussain | Piranchal Mukesh | Piranchal Mukesh | 2026-11-26 | README walkthrough of the video's commands, its test |
+| S16 Concise README | [#48](https://github.com/Piranchall/DGAlert/pull/48) | `docs/readme-concise` | Piranchal Mukesh | Muhammad Hussain | Muhammad Hussain | 2026-11-26 | README shortened and Quick start merged with the walkthrough |
+| C1-C4 Final-phase corrections | this PR | `feat/final-corrections` | Muhammad Hussain | | | | `docs/CHANGES_SINCE_PROPOSAL.md`, per-model feature version and threshold, committed retraining MLflow store, API texts and `/stats` |
 
 PR #36 (`demo/failing-test`, "DEMO: failing test (do not merge)") was opened to show that CI
-blocks a failing test, and closed without merging.
+blocks a failing test, and closed without merging. PRs #49 and #50 are the same demo, run for the
+Milestone 2 video (Quick start, step 4); both were closed without merging on 2026-11-26.
 
 The owners changed on 24 Nov: Piranchal owns S0 to S7, and Muhammad Hussain owns S8 to S13.
 
@@ -87,7 +93,7 @@ other member".
   - It requires one approval, dismisses stale approvals on new pushes, requires the `lint`,
     `test` and `build` checks, and blocks force pushes and deletion of `main`.
   - It has no bypass list.
-  - Every PR merged after it was created (#37 to #44) has the other member's approval.
+  - Every PR merged after it was created (#37 to #48) has the other member's approval.
 
 In Milestone 1 no pull request was approved through GitHub's review feature (see the table above
 and [AI_USAGE.md](AI_USAGE.md#our-responsibility)).

@@ -4,9 +4,10 @@ DGAlert classifies a domain name as `benign` or `dga` from the string alone. MLO
 (two members: Piranchal 29050, Muhammad Hussain 28985). Milestone 1 is tagged `v1.0-milestone1`
 and Milestone 2 is tagged `v2.0-milestone2`. We are now in the final phase.
 
-The work is split into **slices**. Final-phase slices come from the user's prompts (or from
-`docs/FINAL_SLICES.md` once it exists); the Milestone 2 slices are in `docs/M2_SLICES.md`. When
-asked to "do slice X", read that slice in full and follow the workflow below.
+The work is split into **slices**. The final-phase slices (F0 to F10) are in
+`docs/FINAL_SLICES.md`, including its "Decisions already taken"; the Milestone 2 slices are in
+`docs/M2_SLICES.md`. When asked to "do slice X", read that slice in full and follow the workflow
+below.
 
 ## Environment
 
@@ -27,7 +28,8 @@ asked to "do slice X", read that slice in full and follow the workflow below.
 
 ## Identity (both members share one laptop)
 
-Every slice has an owner in `docs/M2_SLICES.md`. Commits, pushes and the PR must come from that owner:
+Every slice has an owner in the Overview table of `docs/FINAL_SLICES.md` (final phase) or
+`docs/M2_SLICES.md` (Milestone 2). Commits, pushes and the PR must come from that owner:
 
 | Owner | GitHub account (`gh api user --jq .login`) | `git config user.name` | `git config user.email` |
 |---|---|---|---|
@@ -73,11 +75,17 @@ Never run `gh auth switch` or `git config user.*` yourself; the user switches id
 - Do not change M1 results: `prepare_data` must keep producing train 153,627 / test_seen 38,373 /
   test_future 61,141 rows, and `src/features.py` feature values must not change, unless the slice
   explicitly says so.
+- Never change gate criteria, `TARGET_FPR`, feature definitions or retraining configuration in
+  response to a real round's result. A change needs its own slice, merged before the next round
+  (pre-registration, see `docs/FINAL_SLICES.md`).
 - Never commit `data/raw/`, `data/processed/`, `venv/`, secrets or `.env`.
-- Until slice S2 is merged, running training or `src.report` modifies `mlflow.db`, `mlruns/` and
-  `reports/`. Do not commit those changes unless the slice says so; restore them with
-  `git restore mlflow.db reports` and remove new run folders under `mlruns/` (check with
-  `git clean -n mlruns` first).
+- The committed MLflow stores are read only: the M1 snapshot (`mlflow.db`, `mlruns/`) and the
+  retraining store `mlflow_kaizen/`. New runs go to the gitignored `mlflow_local/`, and both
+  committed stores are opened only through relocated copies (`src.m1_snapshot`, `src.kaizen_store`).
+  Only a real retraining round in GitHub Actions (or `src.retrain --write-kaizen-store`) appends to
+  `mlflow_kaizen/`. Never run that locally unless the slice says so. If `git status` shows any
+  of these stores or `reports/` changed after a local command, do not commit it: restore with
+  `git restore` and check new files with `git clean -n` first.
 - Never commit files under `models/` except `models/production/` (after S1).
 - Docker images and GHCR names must be lowercase: `ghcr.io/piranchall/dgalert`.
 - Keep `README.md` accurate: if a slice changes a command, endpoint or number, update the README in

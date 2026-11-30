@@ -65,7 +65,6 @@ Built from the pull requests merged into `main` for the slices in `docs/M2_SLICE
 | S14 Threshold-free metrics | [#46](https://github.com/Piranchall/DGAlert/pull/46) | `feat/roc-auc` | Piranchal Mukesh | Muhammad Hussain | Muhammad Hussain | 2026-11-26 | `src/metrics.py`, `reports/m1_auc.json`, ROC-AUC / PR-AUC in gate reports |
 | S15 Video demo walkthrough | [#47](https://github.com/Piranchall/DGAlert/pull/47) | `docs/demo-walkthrough` | Muhammad Hussain | Piranchal Mukesh | Piranchal Mukesh | 2026-11-26 | README walkthrough of the video's commands, its test |
 | S16 Concise README | [#48](https://github.com/Piranchall/DGAlert/pull/48) | `docs/readme-concise` | Piranchal Mukesh | Muhammad Hussain | Muhammad Hussain | 2026-11-26 | README shortened and Quick start merged with the walkthrough |
-| C1-C4 Final-phase corrections | this PR | `feat/final-corrections` | Muhammad Hussain | | | | `docs/CHANGES_SINCE_PROPOSAL.md`, per-model feature version and threshold, committed retraining MLflow store, API texts and `/stats` |
 
 PR #36 (`demo/failing-test`, "DEMO: failing test (do not merge)") was opened to show that CI
 blocks a failing test, and closed without merging. PRs #49 and #50 are the same demo, run for the
@@ -97,6 +96,16 @@ other member".
 
 In Milestone 1 no pull request was approved through GitHub's review feature (see the table above
 and [AI_USAGE.md](AI_USAGE.md#our-responsibility)).
+
+## Final-phase tasks
+
+Built from the pull requests merged into `main` for the corrections C1 to C4 and the slices in
+`docs/FINAL_SLICES.md`, with the same columns as the Milestone 2 table. The rows for the F slices
+and the retraining round PRs are added in F8 from the merged PRs.
+
+| Slice | PR | Branch | Author | Approved by | Merged by | Merged | Main changes |
+|---|---|---|---|---|---|---|---|
+| C1-C4 Final-phase corrections | [#51](https://github.com/Piranchall/DGAlert/pull/51) | `feat/final-corrections` | Muhammad Hussain | Piranchal Mukesh | Piranchal Mukesh | 2026-11-30 | `docs/CHANGES_SINCE_PROPOSAL.md`, per-model feature version and threshold, committed retraining MLflow store, API texts and `/stats` |
 
 ## Reflections
 

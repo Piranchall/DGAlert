@@ -201,6 +201,18 @@ HGB_PARAMS: dict = {
 }
 
 # ---------------------------------------------------------------------------
+# Hyphen-safe features: exploration of the options (scripts/explore_hyphen_options.py, F2)
+# ---------------------------------------------------------------------------
+MLFLOW_EXPLORE_EXPERIMENT_NAME: str = "dgalert-final-explore"
+EXPLORE_REPORTS_DIR: Path = REPORTS_DIR / "explore"
+HYPHEN_OPTIONS_REPORT_PATH: Path = EXPLORE_REPORTS_DIR / "hyphen_options.json"
+# matsnu rows of the phase-in pool are split into halves A (trained on) and B (measured) by
+# sld_fraction(sld, MATSNU_HALF_SALT) < 0.5, so all rows of one second-level label share a half.
+MATSNU_HALF_SALT: str = "matsnu-half"
+# Option C: hyphenated copies (one hyphen, src.hyphens) of this share of the training DGA rows.
+AUGMENT_DGA_SHARE: float = 0.10
+
+# ---------------------------------------------------------------------------
 # Feature-set ablation (scripts/ablation.py)
 # ---------------------------------------------------------------------------
 MLFLOW_ABLATION_EXPERIMENT_NAME: str = "dgalert-m2-ablation"

@@ -21,6 +21,10 @@ ACCESS_HANDLER_NAME = "dgalert-access-stdout"
 # Key for requests that matched no route (e.g. 404 scans), so the endpoint keys stay bounded.
 UNMATCHED_ENDPOINT = "unmatched"
 LABELS: tuple[str, ...] = ("benign", "dga")
+# Endpoints that return a prediction; both are counted in /stats predictions.
+PREDICT_ENDPOINT = "POST /predict"
+EXPLAIN_ENDPOINT = "POST /explain"
+PREDICTION_ENDPOINTS: tuple[str, ...] = (PREDICT_ENDPOINT, EXPLAIN_ENDPOINT)
 
 
 def status_class(status_code: int) -> str:
@@ -65,16 +69,25 @@ class StatsCollector:
         self._label_counts: Counter[str] = Counter({label: 0 for label in LABELS})
         self._probability_total = 0.0
         self._out_of_scope = 0
+        self._predictions_by_endpoint: Counter[str] = Counter()
 
     def record_request(self, endpoint: str, status_code: int, latency_ms: float) -> None:
         with self._lock:
             self._overall.add(status_code, latency_ms)
             self._endpoints.setdefault(endpoint, _EndpointStats()).add(status_code, latency_ms)
 
-    def record_prediction(self, label: str, probability: float, in_scope: bool = True) -> None:
+    def record_prediction(
+        self,
+        label: str,
+        probability: float,
+        in_scope: bool = True,
+        endpoint: str = PREDICT_ENDPOINT,
+    ) -> None:
+        """One successful prediction, from /predict or /explain (endpoint tells them apart)."""
         with self._lock:
             self._label_counts[label] += 1
             self._probability_total += probability
+            self._predictions_by_endpoint[endpoint] += 1
             if not in_scope:
                 self._out_of_scope += 1
 
@@ -96,6 +109,10 @@ class StatsCollector:
                 },
                 "predictions": {
                     "count": predictions,
+                    "by_endpoint": {
+                        endpoint: self._predictions_by_endpoint[endpoint]
+                        for endpoint in PREDICTION_ENDPOINTS
+                    },
                     "by_label": dict(self._label_counts),
                     "mean_probability_dga": average(self._probability_total, predictions, 4),
                     "out_of_scope": self._out_of_scope,

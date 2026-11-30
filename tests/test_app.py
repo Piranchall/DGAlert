@@ -25,6 +25,8 @@ def test_health_with_model(client: TestClient) -> None:
         "explainer_loaded": True,
         "git_sha": "unknown",
         "model_version": "test_fixture",
+        "feature_version": "v1",  # the fixture pointer has neither field: the defaults
+        "threshold": 0.5,
     }
 
 

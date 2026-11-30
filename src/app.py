@@ -10,6 +10,7 @@ import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request
@@ -17,10 +18,15 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.routing import Match
 
-from src import config
+from src import __version__, config
 from src.explain import DomainExplainer, build_explainer
-from src.features import feature_frame, normalize_domain, public_suffix, second_level_label
-from src.model_loader import load_model
+from src.features import (
+    features_for_domain,
+    normalize_domain,
+    public_suffix,
+    second_level_label,
+)
+from src.model_loader import ModelInfo, load_model, model_info, read_pointer
 from src.monitoring import (
     UNMATCHED_ENDPOINT,
     StatsCollector,
@@ -42,6 +48,23 @@ MAX_DOMAIN_LENGTH = 253
 MAX_RAW_INPUT_LENGTH = 1024
 MAX_LABEL_LENGTH = 63
 LABEL_CHARS = re.compile(r"^[a-z0-9-]+$")
+
+EXAMPLE_VERSION_PLACEHOLDER = "<served model version>"
+
+
+def example_model_version(pointer: Path = config.PRODUCTION_MODEL_POINTER) -> str:
+    """The committed production model's version, shown in the OpenAPI examples.
+
+    Read once at import, so the examples never show a model that is no longer served. If the
+    pointer cannot be read, a placeholder is shown; the app still starts without a model.
+    """
+    try:
+        return str(read_pointer(pointer)["version"])
+    except Exception:
+        return EXAMPLE_VERSION_PLACEHOLDER
+
+
+EXAMPLE_VERSION = example_model_version()
 
 
 # ---------------------------------------------------------------------------
@@ -111,11 +134,12 @@ class PredictRequest(BaseModel):
         return validate_domain(value)
 
 
-OUT_OF_SCOPE_EXAMPLE: dict[str, Any] = {  # real response of model 20261105_062411
+# A real response of the M1 gb model; model_version shows the served model's version.
+OUT_OF_SCOPE_EXAMPLE: dict[str, Any] = {
     "domain": "abcxyzqwrtplk.blogspot.com",
     "label": "benign",
     "probability": 0.0451,
-    "model_version": "20261105_062411",
+    "model_version": EXAMPLE_VERSION,
     "in_scope": False,
     "warning": (
         "'abcxyzqwrtplk.blogspot.com' is under the private suffix 'blogspot.com' (a hosting or "
@@ -145,7 +169,7 @@ class PredictResponse(BaseModel):
                     "domain": "moiqidfvjjhjmndqp.in",
                     "label": "dga",
                     "probability": 0.996,
-                    "model_version": "20261105_062411",
+                    "model_version": EXAMPLE_VERSION,
                     "in_scope": True,
                     "warning": None,
                 },
@@ -156,7 +180,7 @@ class PredictResponse(BaseModel):
 
 
 class FeatureContribution(BaseModel):
-    feature: str = Field(description="Feature name (one of src.features.FEATURE_NAMES).")
+    feature: str = Field(description="Feature name (from the served model's feature set).")
     value: float = Field(description="The feature's value for this domain.")
     contribution: float = Field(description="Push toward dga (positive) or benign (negative).")
 
@@ -176,11 +200,11 @@ class ExplainResponse(PredictResponse):
     model_config = ConfigDict(
         json_schema_extra={
             "examples": [
-                {  # real response of model 20261105_062411 (rounded)
+                {  # a real response of the M1 gb model; the version is the served one (rounded)
                     "domain": "moiqidfvjjhjmndqp.in",
                     "label": "dga",
                     "probability": 0.996,
-                    "model_version": "20261105_062411",
+                    "model_version": EXAMPLE_VERSION,
                     "in_scope": True,
                     "warning": None,
                     "output_units": "log_odds",
@@ -220,6 +244,12 @@ class HealthResponse(BaseModel):
         description='Commit the image was built from (GIT_SHA env var); "unknown" when not set.'
     )
     model_version: str | None = None
+    feature_version: str | None = Field(
+        default=None, description="The served model's feature set (src.features.FEATURE_SETS)."
+    )
+    threshold: float | None = Field(
+        default=None, description="The served model's threshold: dga when P(dga) >= threshold."
+    )
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -229,14 +259,18 @@ class HealthResponse(BaseModel):
                     "model_loaded": True,
                     "explainer_loaded": True,
                     "git_sha": "67fc13b",
-                    "model_version": "20261105_062411",
+                    "model_version": EXAMPLE_VERSION,
+                    "feature_version": "v1",
+                    "threshold": 0.5,
                 },
                 {
                     "status": "degraded",
                     "model_loaded": True,
                     "explainer_loaded": False,
                     "git_sha": "67fc13b",
-                    "model_version": "20261105_062411",
+                    "model_version": EXAMPLE_VERSION,
+                    "feature_version": "v1",
+                    "threshold": 0.5,
                 },
             ]
         }
@@ -259,7 +293,10 @@ class RequestStats(BaseModel):
 
 
 class PredictionStats(BaseModel):
-    count: int = Field(description="Successful /predict calls (/explain is not counted).")
+    count: int = Field(description="Successful predictions from /predict and /explain.")
+    by_endpoint: dict[str, int] = Field(
+        description='Those predictions per endpoint ("POST /predict", "POST /explain").'
+    )
     by_label: dict[str, int]
     mean_probability_dga: float | None = Field(
         description="Mean P(dga) over those predictions; null before the first one."
@@ -278,7 +315,7 @@ class StatsResponse(BaseModel):
         json_schema_extra={
             "examples": [
                 {
-                    "model_version": "20261105_062411",
+                    "model_version": EXAMPLE_VERSION,
                     "started_at": "2026-11-25T09:00:00.000+00:00",
                     "uptime_seconds": 123.456,
                     "requests": {
@@ -300,6 +337,7 @@ class StatsResponse(BaseModel):
                     },
                     "predictions": {
                         "count": 3,
+                        "by_endpoint": {"POST /predict": 3, "POST /explain": 0},
                         "by_label": {"benign": 2, "dga": 1},
                         "mean_probability_dga": 0.3349,
                         "out_of_scope": 1,
@@ -320,17 +358,27 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Load the model once at startup. If loading fails, log it and run without a model."""
     app.state.model = None
     app.state.metadata = {}
+    app.state.info = None  # the served model's feature version and threshold
     app.state.explainer = None
     app.state.stats = StatsCollector()  # in memory: counters reset on every start
     app.state.git_sha = os.environ.get(GIT_SHA_ENV_VAR) or UNKNOWN_GIT_SHA
     try:
-        app.state.model, app.state.metadata = load_model()
-        logger.info("Loaded model version %s", app.state.metadata["version"])
+        model, metadata = load_model()
+        app.state.info = model_info(metadata)
+        app.state.model, app.state.metadata = model, metadata
+        logger.info(
+            "Loaded model version %s (features %s, threshold %s)",
+            metadata["version"],
+            app.state.info.feature_version,
+            app.state.info.threshold,
+        )
     except Exception:
         logger.exception("Could not load the model; /predict and /explain will return 503")
     if app.state.model is not None:
         try:
-            app.state.explainer = build_explainer(app.state.model, app.state.metadata["model_type"])
+            app.state.explainer = build_explainer(
+                app.state.model, app.state.metadata["model_type"], app.state.info.feature_version
+            )
         except Exception:
             logger.exception("Could not build the explainer; /explain will return 503")
     yield
@@ -339,10 +387,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 DESCRIPTION = """
 DGAlert classifies a domain name as **benign** or **dga** (generated by a malware Domain
 Generation Algorithm) from the domain string alone. Features are computed on the second-level
-label (`mail.google.co.uk` -> `google`). A domain is labelled `dga` when P(dga) >= 0.5.
+label (`mail.google.co.uk` -> `google`). A domain is labelled `dga` when P(dga) >= the served
+model's threshold, which `GET /health` shows together with the model's feature set.
 """
 
-app = FastAPI(title="DGAlert", description=DESCRIPTION, version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="DGAlert", description=DESCRIPTION, version=__version__, lifespan=lifespan)
 
 
 def endpoint_key(request: Request) -> str:
@@ -379,9 +428,12 @@ async def record_stats(
         stats: StatsCollector | None = getattr(request.app.state, "stats", None)
         if stats is not None:
             stats.record_request(endpoint_key(request), status_code, latency_ms)
-            if prediction is not None:
+            if prediction is not None:  # set by /predict and /explain
                 stats.record_prediction(
-                    prediction["label"], prediction["probability"], prediction["in_scope"]
+                    prediction["label"],
+                    prediction["probability"],
+                    prediction["in_scope"],
+                    endpoint_key(request),
                 )
         access_logger.info(
             access_log_line(request.method, request.url.path, status_code, latency_ms, prediction)
@@ -394,10 +446,10 @@ NO_EXPLAINER = "Explainer not available for the loaded model; see the server log
 
 EXPLAIN_DESCRIPTION = """Classify one domain and show which features drove the decision.
 
-Each contribution is in the model's own output units (log-odds for gb and logreg, P(dga) for
-rf): **positive values push toward "dga", negative values toward "benign"**. base_value plus the
-contributions of all 15 features equals the model output; only the top 5 by absolute size are
-returned."""
+Each contribution is in the model's own output units, given in output_units: log-odds for gb,
+hgb and logreg, P(dga) for rf. **Positive values push toward "dga", negative values toward
+"benign"**. base_value plus the contributions of all the model's features equals the model
+output; only the top 5 by absolute size are returned."""
 
 
 def get_model(request: Request) -> Any:
@@ -408,18 +460,22 @@ def get_model(request: Request) -> Any:
     return model
 
 
-def predict_proba(model: Any, domain: str) -> float:
-    """P(dga) for one normalized domain; features passed as a named DataFrame, as in training."""
-    return float(model.predict_proba(feature_frame(domain))[0, 1])
+def predict_proba(model: Any, domain: str, info: ModelInfo) -> float:
+    """P(dga) for one normalized domain, with the served model's own feature version."""
+    return float(model.predict_proba(features_for_domain(domain, info.feature_version))[0, 1])
 
 
 def classify(model: Any, domain: str, request: Request) -> PredictResponse:
-    """Shared by /predict and /explain: P(dga), label, model version and the scope check."""
-    proba = predict_proba(model, domain)
+    """Shared by /predict and /explain: P(dga), label, model version and the scope check.
+
+    The label uses the served model's own threshold (latest.json "threshold", default 0.5).
+    """
+    info: ModelInfo = request.app.state.info
+    proba = predict_proba(model, domain, info)
     in_scope, warning = check_scope(domain)
     return PredictResponse(
         domain=domain,
-        label="dga" if proba >= config.DGA_THRESHOLD else "benign",
+        label="dga" if proba >= info.threshold else "benign",
         probability=round(proba, 4),
         model_version=str(request.app.state.metadata["version"]),
         in_scope=in_scope,
@@ -457,6 +513,12 @@ def explain(body: PredictRequest, request: Request) -> ExplainResponse:
         raise HTTPException(status_code=503, detail=NO_EXPLAINER)
     prediction = classify(model, body.domain, request)
     explanation = explainer.explain(body.domain, top_k=EXPLAIN_TOP_K)
+    # Counted in /stats predictions (under "POST /explain") and logged, like /predict.
+    request.state.prediction = {
+        "label": prediction.label,
+        "probability": prediction.probability,
+        "in_scope": prediction.in_scope,
+    }
     return ExplainResponse(
         **prediction.model_dump(),
         output_units=explainer.output_units,
@@ -494,6 +556,8 @@ def health(request: Request) -> HealthResponse | JSONResponse:
         explainer_loaded=explainer_loaded,
         git_sha=request.app.state.git_sha,
         model_version=str(request.app.state.metadata["version"]),
+        feature_version=request.app.state.info.feature_version,
+        threshold=request.app.state.info.threshold,
     )
 
 
@@ -505,8 +569,9 @@ def root() -> RedirectResponse:
 
 @app.get("/stats", response_model=StatsResponse)
 def stats(request: Request) -> StatsResponse:
-    """Request counts, latency and /predict label statistics since this process started.
+    """Request counts, latency and prediction statistics since this process started.
 
+    predictions covers both /predict and /explain (per endpoint under predictions.by_endpoint).
     Counters are kept in memory and reset when the service restarts. Health checks call /health
     regularly, so requests.total rises on its own; read "POST /predict" under by_endpoint.
     """

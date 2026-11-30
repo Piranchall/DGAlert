@@ -166,8 +166,17 @@ GATE_MAX_PRIOR_RECALL_DROP: float = 0.02
 # Retraining loop (src/retrain.py)
 # ---------------------------------------------------------------------------
 MLFLOW_KAIZEN_EXPERIMENT_NAME: str = "dgalert-m2-kaizen"
+# The committed MLflow store of the retraining rounds (src.kaizen_store). Like the M1 snapshot it is
+# only ever used through relocated copies; unlike it, it has no fixed hash, because every real
+# round appends its run (written back in GitHub Actions or with --write-kaizen-store).
+KAIZEN_STORE_DIR: Path = ROOT_DIR / "mlflow_kaizen"
+KAIZEN_WORK_DIR: Path = ROOT_DIR / "mlflow_kaizen_work"  # gitignored: the copy a round logs into
+KAIZEN_VIEW_DIR: Path = ROOT_DIR / "mlflow_kaizen_view"  # gitignored: the copy the MLflow UI opens
 RETRAIN_REPORTS_DIR: Path = REPORTS_DIR / "retrain"  # round_<n>.json (committed with a promotion)
 RETRAIN_MODEL_TYPE: str = "hgb"
+# How a retrained challenger is scored and served (written to its latest.json on promotion).
+RETRAIN_FEATURE_VERSION: str = "v1"
+RETRAIN_THRESHOLD: float = DGA_THRESHOLD
 # Fixed HistGradientBoostingClassifier parameters, chosen once by scripts/select_hgb_params.py on
 # the validation split (fit on train_fit, F1 on validation; results in
 # reports/retrain/hgb_param_search.json). Best F1 0.8902 (lr 0.05, 400 iterations, 63 leaves);

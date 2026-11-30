@@ -130,6 +130,7 @@ def test_monitoring_counts_match_the_calls() -> None:
     # with step 1's /predict call: 5 calls, 4 dga and 1 benign
     assert "`count` 5" in text
     assert "`dga` 4, `benign` 1" in text
+    assert '`"POST /predict"` 5, `"POST /explain"` 0' in text
     assert "[`GET /stats`](#get-stats)" in text
     assert re.search(r"^### `GET /stats`", README, re.M)
 

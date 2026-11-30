@@ -106,11 +106,12 @@ def test_ordinary_domains_are_in_scope(client: TestClient, domain: str) -> None:
 def test_stats_counts_out_of_scope_predictions(client: TestClient) -> None:
     for domain in ["google.com", BLOGSPOT, "xn--bcher-kva.de", "x.duckdns.org"]:
         client.post("/predict", json={"domain": domain})
-    client.post("/explain", json={"domain": BLOGSPOT})  # /explain is not a prediction in /stats
+    client.post("/explain", json={"domain": BLOGSPOT})  # counted too since C4
 
     predictions = client.get("/stats").json()["predictions"]
-    assert predictions["count"] == 4
-    assert predictions["out_of_scope"] == 3
+    assert predictions["count"] == 5
+    assert predictions["by_endpoint"] == {"POST /predict": 4, "POST /explain": 1}
+    assert predictions["out_of_scope"] == 4
 
 
 # ---------------------------------------------------------------------------
@@ -121,7 +122,7 @@ def test_stats_counts_out_of_scope_predictions(client: TestClient) -> None:
 def test_health_degraded_when_explainer_fails(
     model_pointer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def broken_explainer(model, model_type):
+    def broken_explainer(model, model_type, feature_version="v1"):
         raise RuntimeError("SHAP could not be initialised")
 
     monkeypatch.setattr(app_module, "build_explainer", broken_explainer)
@@ -137,6 +138,8 @@ def test_health_degraded_when_explainer_fails(
         "explainer_loaded": False,
         "git_sha": "unknown",
         "model_version": "test_fixture",
+        "feature_version": "v1",
+        "threshold": 0.5,
     }
     assert explain.status_code == 503
     assert predict.status_code == 200

@@ -17,12 +17,14 @@ import pandas as pd
 from sklearn.metrics import average_precision_score, roc_auc_score
 
 from src import config
-from src.features import FEATURE_NAMES
+from src.features import DEFAULT_FEATURE_VERSION, model_input
 
 
-def dga_probability(model: Any, df: pd.DataFrame) -> np.ndarray:
-    """P(dga) for every row (the model takes all FEATURE_NAMES columns)."""
-    return model.predict_proba(df[FEATURE_NAMES])[:, 1]
+def dga_probability(
+    model: Any, df: pd.DataFrame, feature_version: str = DEFAULT_FEATURE_VERSION
+) -> np.ndarray:
+    """P(dga) for every processed row, with the model's own feature version."""
+    return model.predict_proba(model_input(df, feature_version))[:, 1]
 
 
 def threshold_free(y: pd.Series | np.ndarray, p: np.ndarray) -> dict[str, float | None]:
@@ -48,8 +50,10 @@ def against_benign(df: pd.DataFrame, p: np.ndarray, families: list[str]) -> dict
     }
 
 
-def per_family(df: pd.DataFrame, p: np.ndarray, families: list[str]) -> dict[str, dict]:
-    """For each family: ROC-AUC, PR-AUC, its PR-AUC baseline and recall at the threshold."""
+def per_family(
+    df: pd.DataFrame, p: np.ndarray, families: list[str], threshold: float = config.DGA_THRESHOLD
+) -> dict[str, dict]:
+    """For each family: ROC-AUC, PR-AUC, its PR-AUC baseline and recall at the model's threshold."""
     out = {}
     for family in families:
         scores = against_benign(df, p, [family])
@@ -59,9 +63,7 @@ def per_family(df: pd.DataFrame, p: np.ndarray, families: list[str]) -> dict[str
             "roc_auc": scores["roc_auc"],
             "pr_auc": scores["pr_auc"],
             "pr_auc_baseline": share,
-            "recall": float((p[positives] >= config.DGA_THRESHOLD).mean())
-            if scores["positives"]
-            else None,
+            "recall": float((p[positives] >= threshold).mean()) if scores["positives"] else None,
             "positives": scores["positives"],
         }
     return out

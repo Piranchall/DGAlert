@@ -1,5 +1,6 @@
 """Static checks of .github/workflows/retrain.yml: manual real rounds, weekly dry runs, the frozen
-eval report kept as the reference, and the promotion PR opened with RETRAIN_PR_TOKEN only."""
+eval report kept as the reference, and every real round's PR (promotion or record-only rejection)
+opened with RETRAIN_PR_TOKEN only."""
 
 import re
 
@@ -11,7 +12,7 @@ WORKFLOW = yaml.safe_load(
     (config.ROOT_DIR / ".github" / "workflows" / "retrain.yml").read_text(encoding="utf-8")
 )
 JOB = WORKFLOW["jobs"]["retrain"]
-PR_STEP = "Open the promotion PR"
+PR_STEP = "Open the round PR"
 
 
 def triggers() -> dict:
@@ -80,19 +81,22 @@ def test_mlflow_store_and_report_always_uploaded() -> None:
     upload = step("Upload the MLflow store and the round report")
     assert upload["uses"] == "actions/upload-artifact@v7"
     assert upload["if"].startswith("always()")
-    assert upload["with"]["path"].split() == ["mlflow_local/", "reports/retrain/"]
+    assert upload["with"]["path"].split() == ["mlflow_kaizen_work/", "reports/retrain/"]
 
 
-def test_open_round_pr_is_not_duplicated() -> None:
+def test_open_round_pr_of_either_kind_is_not_duplicated() -> None:
     run = step("Skip if this round's PR is already open")["run"]
-    assert 'gh pr list --head "retrain/round-$round" --state open' in run
+    # both a promotion and a rejection PR use the branch prefix retrain/round-<n>-
+    assert 'export ROUND_PREFIX="retrain/round-$round-"' in run
+    assert "startswith($ENV.ROUND_PREFIX)" in run
+    assert "--state open" in run
     for name in ("Prepare data", "Retrain and run the gate"):
         assert step(name)["if"] == "steps.pending.outputs.skip != 'true'"
 
 
-def test_pr_only_on_a_real_promotion_with_the_token() -> None:
+def test_every_real_round_opens_a_pr_with_the_token() -> None:
     pr = step(PR_STEP)
-    assert pr["if"] == "steps.retrain.outputs.promoted == 'true' && env.DRY_RUN == 'false'"
+    assert pr["if"] == "steps.retrain.outputs.round != '' && env.DRY_RUN == 'false'"
     assert pr["env"]["GH_TOKEN"] == "${{ secrets.RETRAIN_PR_TOKEN }}"
     for s in JOB["steps"]:
         if s.get("name") != PR_STEP:
@@ -104,21 +108,46 @@ def test_pr_only_on_a_real_promotion_with_the_token() -> None:
 def test_pr_contents_title_and_reviewer() -> None:
     run = step(PR_STEP)["run"]
     assert '[ -z "$GH_TOKEN" ]' in run
-    assert 'branch="retrain/round-$ROUND"' in run
-    assert '--title "retrain: round $ROUND (automated)"' in run
+    # the attempt (run<Actions run id>) keeps retries of a rejected batch apart
+    assert 'branch="retrain/round-$ROUND-$ATTEMPT"' in run
+    assert '--title "$title"' in run
     assert '--body-file "$SUMMARY"' in run
     assert '--reviewer "$reviewer"' in run
     assert 'user.name="github-actions[bot]"' in run
-    for path in (
-        "models/production",
-        '"reports/retrain/round_$ROUND.json"',
-        '"reports/retrain/round_$ROUND.md"',
-        "reports/production_model.json",
-    ):
-        assert path in run
+    # both kinds commit the round report and the updated store
+    assert 'git add mlflow_kaizen "$REPORT" "$SUMMARY"' in run
+    # only a promotion commits the model and the production report
+    promoted, rejected = run.split('if [ "$PROMOTED" = "true" ]; then', 1)[1].split("else", 1)
+    assert 'title="retrain: round $ROUND (automated)"' in promoted
+    assert "git add models/production reports/production_model.json" in promoted
+    rejected = rejected.split("fi", 1)[0]
+    assert 'title="retrain: round $ROUND rejected (automated)"' in rejected
+    assert "git add" not in rejected
     # The reviewer is the member who does not own the token.
     assert WORKFLOW["env"]["MEMBERS"].split() == ["Piranchall", "hmazhar008"]
     assert 'if [ "$member" != "$owner" ]; then reviewer="$member"; fi' in run
+
+
+def test_the_bot_never_commits_under_github() -> None:
+    run = step(PR_STEP)["run"]
+    guard = "git diff --cached --name-only | grep -q '^\\.github/'"
+    assert guard in run
+    assert run.index(guard) < run.index("commit -m")  # checked before committing
+    for line in run.splitlines():
+        if line.strip().startswith("git add"):
+            assert ".github" not in line and " . " not in f"{line} " and " -A" not in line
+
+
+def test_pr_step_reads_the_retrain_outputs() -> None:
+    env = step(PR_STEP)["env"]
+    for name, output in (
+        ("ROUND", "round"),
+        ("ATTEMPT", "attempt"),
+        ("PROMOTED", "promoted"),
+        ("SUMMARY", "summary"),
+        ("REPORT", "report"),
+    ):
+        assert env[name] == f"${{{{ steps.retrain.outputs.{output} }}}}"
 
 
 def test_no_expressions_inside_shell_scripts() -> None:

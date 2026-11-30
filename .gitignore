@@ -23,3 +23,8 @@ models/*
 # MLflow stores for new runs and the working copy of the M1 snapshot (src.m1_snapshot)
 mlflow_local/
 mlflow_m1/
+
+# Working copies of the committed retraining store mlflow_kaizen/ (src.kaizen_store); the store
+# itself is committed on purpose
+mlflow_kaizen_work/
+mlflow_kaizen_view/

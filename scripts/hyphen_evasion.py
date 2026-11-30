@@ -12,8 +12,8 @@ Run with: python -m scripts.hyphen_evasion
 import pandas as pd
 
 from src import config
-from src.features import FEATURE_NAMES, feature_frame, public_suffix
-from src.model_loader import load_model
+from src.features import features_for_domain, model_input, public_suffix
+from src.model_loader import load_model, model_info
 
 N_DOMAINS = 2000
 
@@ -29,27 +29,32 @@ def hyphenated_domain(sld: str, domain: str) -> str:
     return f"{insert_hyphen(sld)}.{public_suffix(domain)}"
 
 
-def p_dga(model, domains: list[str]) -> pd.Series:
+def p_dga(model, domains: list[str], feature_version: str = "v1") -> pd.Series:
     """P(dga) for each domain, with features built exactly as the API builds them."""
-    features = pd.concat([feature_frame(d) for d in domains], ignore_index=True)
-    return pd.Series(model.predict_proba(features[FEATURE_NAMES])[:, 1])
+    features = pd.concat(
+        [features_for_domain(d, feature_version) for d in domains], ignore_index=True
+    )
+    return pd.Series(model.predict_proba(features)[:, 1])
 
 
 def main() -> None:
     model, metadata = load_model()
+    info = model_info(metadata)
     print(
-        f"model {metadata['version']} ({metadata['model_type']}), threshold {config.DGA_THRESHOLD}"
+        f"model {metadata['version']} ({metadata['model_type']}), features "
+        f"{info.feature_version}, threshold {info.threshold}"
     )
 
     test_seen = pd.read_parquet(config.TEST_SEEN_PATH)
     dga = test_seen[test_seen["label"] == "dga"]
-    detected = dga[model.predict_proba(dga[FEATURE_NAMES])[:, 1] >= config.DGA_THRESHOLD]
+    p = model.predict_proba(model_input(dga, info.feature_version))[:, 1]
+    detected = dga[p >= info.threshold]
     sample = detected.sample(N_DOMAINS, random_state=config.SEED)
 
     hyphenated = [
         hyphenated_domain(s, d) for s, d in zip(sample["sld"], sample["domain"], strict=True)
     ]
-    still_dga = (p_dga(model, hyphenated) >= config.DGA_THRESHOLD).mean()
+    still_dga = (p_dga(model, hyphenated, info.feature_version) >= info.threshold).mean()
     print(f"test_seen DGA domains labelled dga: {len(detected)} of {len(dga)}; sampled {N_DOMAINS}")
     print(f"example: {sample['domain'].iloc[0]} -> {hyphenated[0]}")
     print(f"still labelled dga after inserting one hyphen: {still_dga:.4f}")

@@ -11,12 +11,20 @@ A relative MODEL_POINTER is also resolved against the repo root.
 When the pointer records "sha256", the model file's hash is checked before it is unpickled and a
 mismatch is refused (ModelIntegrityError). A pointer without "sha256" still loads, with a warning.
 A warning is also logged when the running scikit-learn differs from the recorded "sklearn_version".
+
+Each model also carries how it must be scored: "feature_version" (a key of
+src.features.FEATURE_SETS), "threshold" (P(dga) at or above it is labelled dga) and
+"wordlist_sha256" (the word list the n-gram and dictionary features were computed with). A pointer
+without them is read as v1 / 0.5 (the M1 models). The loader refuses a model whose feature version
+is unknown, whose feature_names differ from that version's, or whose wordlist_sha256 differs from
+the committed word list (FeatureMismatchError).
 """
 
 import hashlib
 import json
 import logging
 import os
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +32,12 @@ import joblib
 import sklearn
 
 from src import config
+from src.features import (
+    DEFAULT_FEATURE_VERSION,
+    WORDLIST_SHA256,
+    UnknownFeatureVersionError,
+    feature_set,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +55,50 @@ class ModelNotFoundError(Exception):
 
 class ModelIntegrityError(ModelNotFoundError):
     """The model file's SHA-256 differs from the one recorded in latest.json."""
+
+
+class FeatureMismatchError(ModelNotFoundError):
+    """The model cannot be scored with this code: unknown feature version, other feature names,
+    or another word list."""
+
+
+@dataclass(frozen=True)
+class ModelInfo:
+    """How a model must be scored."""
+
+    feature_version: str
+    threshold: float
+    feature_names: tuple[str, ...]
+
+
+def model_info(metadata: dict[str, Any]) -> ModelInfo:
+    """Feature version, threshold and feature names of a model (defaults: v1 and 0.5).
+
+    Raises UnknownFeatureVersionError for a version that is not registered.
+    """
+    version = str(metadata.get("feature_version", DEFAULT_FEATURE_VERSION))
+    threshold = float(metadata.get("threshold", config.DGA_THRESHOLD))
+    return ModelInfo(version, threshold, feature_set(version).names)
+
+
+def check_features(metadata: dict[str, Any], pointer: Path) -> ModelInfo:
+    """Refuse a model this code would score with the wrong features."""
+    try:
+        info = model_info(metadata)
+    except UnknownFeatureVersionError as exc:
+        raise FeatureMismatchError(f"{pointer}: {exc}") from exc
+    recorded = metadata.get("feature_names")
+    if recorded is not None and tuple(recorded) != info.feature_names:
+        raise FeatureMismatchError(
+            f"{pointer}: feature_names differ from the registered {info.feature_version!r} set"
+        )
+    wordlist = metadata.get("wordlist_sha256")
+    if wordlist is not None and wordlist != WORDLIST_SHA256:
+        raise FeatureMismatchError(
+            f"{pointer}: the model was built with word list {str(wordlist)[:12]}, but the "
+            f"committed word list is {WORDLIST_SHA256[:12]}"
+        )
+    return info
 
 
 def resolve_pointer(pointer: Path | None = None) -> Path:
@@ -124,10 +182,12 @@ def load_model(pointer_path: Path | None = None) -> tuple[Any, dict[str, Any]]:
     """Load the model named in latest.json. Returns (fitted estimator, latest.json contents).
 
     Raises ModelNotFoundError if the pointer or the model file is missing, or the pointer is
-    malformed, and ModelIntegrityError (a subclass) if the file fails the SHA-256 check.
+    malformed, ModelIntegrityError (a subclass) if the file fails the SHA-256 check, and
+    FeatureMismatchError (a subclass) if the model cannot be scored with this code's features.
     """
     pointer = resolve_pointer(pointer_path)
     metadata = read_pointer(pointer)
+    check_features(metadata, pointer)
     model_path = resolve_model_path(metadata["path"])
     if not model_path.is_file():
         raise ModelNotFoundError(f"Model file {model_path} (from {pointer}) not found")

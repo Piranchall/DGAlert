@@ -34,8 +34,9 @@ retrained in rounds, and a retrained model replaces production only if a promoti
 The second focus is **explainability**: SHAP in `/explain` is how the main drift was found (matsnu).
 
 **Why it fits.** 14 of the 46 usable UMUDGA families are held out as "future" malware (no live DGA
-feed is freely available). The production model misses several: `matsnu` recall 0.0494, `nymaim`
-0.2107, `simda` 0.4315, against 0.8853 on its training families.
+feed is freely available). The production model misses several: recall on `test_future` is 0.0494
+for `matsnu`, 0.2107 for `nymaim` and 0.4315 for `simda`, against 0.8853 on its training families
+(`test_seen`).
 
 **What is built:** a frozen evaluation set with a committed hash
 ([Retraining data](#retraining-data-milestone-2)); a six-criterion promotion gate comparing the
@@ -53,6 +54,9 @@ ablation and threshold-free metrics ([Results](#results)).
 | false-positive rate | 0.1066 | 0.1235 | **fail** (+0.0169; at most +0.005 allowed) |
 | sanity domains | 6/6 | 6/6 | pass |
 
+matsnu recall here is on the frozen eval set's 589 matsnu rows (about 20% of the family), so it
+differs from the 0.0494 on all held-out matsnu rows in `test_future`.
+
 The report is committed unchanged as
 [`reports/retrain/round_1_rejected.json`](reports/retrain/round_1_rejected.json) and
 [`round_1_rejected.md`](reports/retrain/round_1_rejected.md). A separate analysis, retraining
@@ -65,7 +69,8 @@ without the matsnu rows, explains the rise:
   (`accident-club.com`), and no earlier training DGA label had one, so real hyphenated sites now
   look like DGA.
 - **The proposal's original rule** (strict F1 improvement plus sanity tests) would have promoted it:
-  frozen-set F1 rose from 0.8870 to 0.8952.
+  frozen-set F1 rose from 0.8870 to 0.8952. This and every other deviation from the proposal is in
+  [Changes since the proposal](docs/CHANGES_SINCE_PROPOSAL.md).
 
 **Demo:** Actions → "Retrain" → Run workflow on `main` (*dry_run* unticked); the run summary shows
 the gate report. A promotion opens the PR "retrain: round <n> (automated)", whose merge deploys the
@@ -124,6 +129,10 @@ flowchart LR
   features come from a fixed word list in `data/reference/`, never from training data.
 - **The served model** is `models/production/`; `latest.json` records its SHA-256, which the loader
   checks (a mismatch gives 503).
+- **Each model carries how it is scored:** `feature_version` (a set in `src.features.FEATURE_SETS`;
+  `v1` is the 15 features), `threshold`, and `wordlist_sha256`. The API, the gate, the explainer
+  and the reports score every model with its own values, and the loader refuses a model whose
+  feature set or word list does not match this code. A pointer without them is read as `v1` / 0.5.
 - **The M1 MLflow store** (`mlflow.db`, `mlruns/`) is committed and read-only; new runs go to the
   gitignored `mlflow_local/`.
 
@@ -190,6 +199,8 @@ Read in `/stats` (the counts include step 1's `/predict` call):
 
 - `requests.by_endpoint["POST /predict"]`: `count` 5 and `avg_latency_ms`.
 - `predictions.by_label`: `dga` 4, `benign` 1; `predictions.count` 5.
+- `predictions.by_endpoint`: `"POST /predict"` 5, `"POST /explain"` 0 (`/explain` predictions are
+  counted too).
 - `requests.total` also counts the Docker health checks (see [`GET /stats`](#get-stats)).
 
 ### 4. CI
@@ -351,7 +362,7 @@ splits, without changing them:
   family. The gate refuses any other set.
 - **Phase-in batches** (`config.PHASE_IN_BATCHES`), worst M1 gb recall first:
 
-| Batch | Families | M1 gb recall | Pool rows | Frozen eval rows |
+| Batch | Families | M1 gb recall (`test_future`) | Pool rows | Frozen eval rows |
 |---|---|---|---|---|
 | 1 | matsnu | 0.049 | 2409 | 589 |
 | 2 | nymaim, simda | 0.211, 0.432 | 2391, 2430 | 609, 569 |
@@ -392,11 +403,14 @@ stored numbers. The challenger is promoted only if all six criteria hold (thresh
    chosen once by `scripts/select_hgb_params.py` (16 grid points, F1 on `validation`): the cheapest
    point within 0.001 of the best F1 (0.8902) was learning rate 0.1, 200 iterations, 63 leaves,
    F1 0.8894.
-3. **Gate** against the production model, **log** to MLflow (`dgalert-m2-kaizen`), and write
-   `reports/retrain/round_<n>.json` / `.md`.
+3. **Gate** against the production model and **log** to MLflow (`dgalert-m2-kaizen`) in a copy of
+   the committed store `mlflow_kaizen/`. Write the round report
+   `reports/retrain/round_<n>_<attempt>.json` / `.md` (`<attempt>` is `run<Actions run id>` or
+   `local-<UTC time>`; an earlier record is never overwritten).
 4. **On promotion** (not `--dry-run`): replace the model in `models/production/`, update
-   `latest.json` (`round`, `phased_in_families`, frozen hash) and `reports/production_model.json`.
-   [RUNBOOK.md](RUNBOOK.md#roll-back-a-model) covers model rollback.
+   `latest.json` (`round`, `phased_in_families`, frozen hash, `feature_version`, `threshold`) and
+   `reports/production_model.json`. [RUNBOOK.md](RUNBOOK.md#roll-back-a-model) covers model
+   rollback.
 
 ```powershell
 venv\Scripts\python -m src.prepare_data
@@ -404,18 +418,34 @@ venv\Scripts\python -m src.prepare_retrain
 venv\Scripts\python -m src.retrain --dry-run   # train and gate only; models/production/ unchanged
 ```
 
+**The committed MLflow store `mlflow_kaizen/`** holds every real round's run, starting with round 1
+(`781f46c2…`, Actions run 45668715690), so a promoted model's `mlflow_run_id` never expires with a
+workflow artifact. Like the M1 snapshot, it is only opened through relocated copies. To browse it:
+
+```powershell
+venv\Scripts\python -m src.kaizen_store   # copies it to mlflow_kaizen_view/ and prints the `mlflow ui` command
+```
+
+A real round writes its run back into the store only in GitHub Actions or with
+`--write-kaizen-store`; local runs and dry runs never change it. `python -m src.report` finds a
+retrained production model's run there.
+
 **In GitHub Actions** (`.github/workflows/retrain.yml`):
-- **Real rounds are manual** (on `main`, *dry_run* unticked). A promotion opens the PR
-  **"retrain: round <n> (automated)"** with `RETRAIN_PR_TOKEN` (the default `GITHUB_TOKEN` would not
-  trigger CI), and review goes to the other member.
-- **The weekly run** (Mondays 03:00 UTC) is always a dry run.
-- **Every run** uploads the MLflow store and round report as an artifact (90 days), and does nothing
-  while its round's PR is open.
+- **Real rounds are manual** (on `main`, *dry_run* unticked), and **every real round opens a PR**
+  from `retrain/round-<n>-<attempt>` with `RETRAIN_PR_TOKEN` (the default `GITHUB_TOKEN` would not
+  trigger CI); review goes to the other member.
+  - **Promoted:** "retrain: round <n> (automated)" with the model, `latest.json`, the reports and the
+    store.
+  - **Rejected:** "retrain: round <n> rejected (automated)", a record of the round report and the
+    store only; `models/production/` is untouched.
+  - The bot never commits anything under `.github/`.
+- **The weekly run** (Mondays 03:00 UTC) is always a dry run and never changes the store.
+- **Every run** uploads its working store and round report as an artifact (90 days), and does
+  nothing while a PR for its round is open.
 
 **A rejected batch is retried unchanged:** with deterministic data and training, the same features
-and parameters give the same decision. Round 1 was rejected in the real run and in a local dry run.
-Once a retrained model is live, `python -m src.report` needs `DGALERT_MLFLOW_TRACKING_URI` set to
-the artifact's `mlflow.db`.
+and parameters give the same decision, under the same round number and a new attempt id. Round 1
+was rejected in the real run and in a local dry run.
 
 ## Results
 
@@ -458,7 +488,7 @@ M1 gave logreg the 8 basic features and the trees all 15, which mixes model and 
 parameters. The MLflow experiment is `dgalert-m2-ablation`, and the results are in
 `reports/ablation.json`.
 
-| Model | Features | f1_seen | recall_future | dyre recall | matsnu recall |
+| Model | Features | f1_seen | recall_future | dyre recall (`test_future`) | matsnu recall (`test_future`) |
 |---|---|---|---|---|---|
 | logreg | 8 basic (M1) | 0.7635 | 0.8003 | 1.0 | 0.0587 |
 | logreg | all 15 | 0.8291 | 0.8194 | 1.0 | 0.0123 |
@@ -578,16 +608,18 @@ The response for `wedding-muscle.com`, a held-out matsnu domain:
 
 - **`hyphen_count` dominates** (−3.43 log-odds, about three times the next feature).
 - **No training DGA label contains a hyphen,** while many benign ones do, so the model learned
-  "hyphen + English words = benign". All three models catch only about 5% of matsnu (gb 0.0494,
+  "hyphen + English words = benign". All three models catch only about 5% of matsnu in `test_future` (gb 0.0494,
   rf 0.0457, logreg 0.0587).
-- **Retraining on matsnu swaps one shortcut for another:** recall rose from 0.056 to 0.873, but
+- **Retraining on matsnu swaps one shortcut for another:** recall on the frozen eval set rose from
+  0.056 to 0.873, but
   hyphenated benign sites were flagged too and the gate rejected it. Hyphen-insensitive features
   are the planned fix.
 
 ### dyre and the tree models
 
 dyre labels are one letter plus 33 hex characters (`a022b679b3dcd50dda1b4c6633662a3512`), always
-34 characters long. The tree models miss about a third of them (gb 0.646, rf 0.641), while logreg
+34 characters long. In `test_future` the tree models miss about a third of them (gb 0.646, rf
+0.641), while logreg
 catches all of them (1.0).
 
 **Correction of the M1 claim "trees cannot extrapolate":**
@@ -596,7 +628,8 @@ catches all of them (1.0).
 - **Length is not the cause.** Mean SHAP over gb's 1,062 dyre misses: `digit_ratio` −1.66,
   `unique_char_ratio` −1.23, `length` only −0.23. 16 hex symbols give a low unique-character ratio,
   which in long training labels was mostly benign.
-- **It depends on the model:** gb on the 8 basic features catches 0.2753 (all 15: 0.646), while the
+- **It depends on the model:** in `test_future`, gb on the 8 basic features catches 0.2753 (all 15:
+  0.646), while the
   M1 review expected about 0.89 from default HistGradientBoosting. logreg's weighted sum is pushed
   steadily toward dga.
 
@@ -679,11 +712,12 @@ curl -X POST http://127.0.0.1:8000/explain -H "Content-Type: application/json" -
 ### `GET /health`
 
 ```json
-{"status": "healthy", "model_loaded": true, "explainer_loaded": true, "git_sha": "67fc13b", "model_version": "20261105_062411"}
+{"status": "healthy", "model_loaded": true, "explainer_loaded": true, "git_sha": "67fc13b", "model_version": "20261105_062411", "feature_version": "v1", "threshold": 0.5}
 ```
 
 `git_sha` is the commit the image was built from (build arg `GIT_SHA`), or `"unknown"` when it was
-not set.
+not set. `feature_version` and `threshold` say how the served model is scored: a domain is `dga`
+when P(dga) >= `threshold`.
 
 | `status` | HTTP | When |
 |---|---|---|
@@ -712,14 +746,14 @@ when there is no model.
       "POST /predict": {"count": 4, "by_status_class": {"2xx": 3, "4xx": 1}, "avg_latency_ms": 10.863}
     }
   },
-  "predictions": {"count": 3, "by_label": {"benign": 2, "dga": 1}, "mean_probability_dga": 0.3349, "out_of_scope": 1}
+  "predictions": {"count": 3, "by_endpoint": {"POST /predict": 3, "POST /explain": 0}, "by_label": {"benign": 2, "dga": 1}, "mean_probability_dga": 0.3349, "out_of_scope": 1}
 }
 ```
 
 - **`requests`:** every request per status class and per endpoint; unknown paths (`/wp-admin`)
   go under `unmatched`.
-- **`predictions`:** successful `POST /predict` calls only (count per label, mean P(dga), out of
-  scope).
+- **`predictions`:** successful predictions from both `POST /predict` and `POST /explain` (count
+  per label, mean P(dga), out of scope), with `by_endpoint` telling the two apart.
 - **In memory:** counters reset on every restart, including Render spin-downs (`started_at`).
   Health checks inflate `requests.total`.
 
@@ -768,8 +802,9 @@ The live calls are in [Quick start, step 5](#5-deployment).
 ## Limitations
 
 - **Purely lexical features:** no DNS, WHOIS or traffic, so word-based DGAs look like real names.
-  The training family `suppobox` is partly missed (`suppobox_1` 0.697, `suppobox_2` 0.2228,
-  `suppobox_3` 0.9777); held-out word-based families do worse (`matsnu` 0.0494, `nymaim` 0.2107).
+  The training family `suppobox` is partly missed in `test_seen` (`suppobox_1` 0.697, `suppobox_2`
+  0.2228, `suppobox_3` 0.9777); held-out word-based families do worse in `test_future` (`matsnu`
+  0.0494, `nymaim` 0.2107).
 - **Out of scope:** dynamic-DNS families (`corebot`, `symmi`, `kraken_v1`, `kraken_v2`), and punycode,
   which was excluded from training (1447 `xn--` domains; accepted with a scope warning).
 - **The benign set leans toward lower ranks:** 90% of benign rows come from below the top 100,000,
@@ -827,11 +862,14 @@ On pushes to `main` and `v*` tags, `build` pushes **the image it just tested** t
 | `tests/test_train.py` | tiny training run, MLflow runs, `latest.json` promotion, reports, committed store refused |
 | `tests/test_m1_snapshot.py` | snapshot hash unchanged, relocated copy, `reports/` rebuilt equal, production report matches the pointer |
 | `tests/test_gate.py` | promote; reject on each criterion alone; boundaries; earlier-family criterion; AUCs reported but never gated; end to end |
-| `tests/test_retrain.py` | batch planning; promotion, rejection and dry run on a small setup; a second round; MLflow run; Markdown report |
-| `tests/test_retrain_workflow.py` | `retrain.yml`: dry-run defaults, `main` only, permissions, no duplicate PRs, token and reviewer |
+| `tests/test_retrain.py` | batch planning; promotion, rejection and dry run on a small setup; a second round; what a promoted and a rejected real round write to the store; dry and local runs leave it unchanged; records never overwritten |
+| `tests/test_retrain_workflow.py` | `retrain.yml`: dry-run defaults, `main` only, permissions, a PR for every real round (promoted or rejected) without duplicates, nothing under `.github/`, token and reviewer |
+| `tests/test_kaizen_store.py` | the committed `mlflow_kaizen/` store: round 1 matches its report, relocated copies only, two rounds appended and read back, `src.report` finds a run there, the view command |
 | `tests/test_ablation.py` | the 2 x 2 grid, feature sets, M1 parameters, deterministic report, MLflow runs |
 | `tests/test_metrics.py` | ROC-AUC / PR-AUC on hand-computed examples, per-family scoring, the M1 AUC report and its checks |
 | `tests/test_readme_walkthrough.py` | Quick start: step order, both shells per step, one container name, `127.0.0.1`, `/stats` counts, CI demo as a closed draft, links and workflow inputs |
+| `tests/test_feature_versions.py` | feature-set registry, word-list hash independent of line endings, the loader's three refusals and `v1` / 0.5 defaults, the gate scoring two models with their own feature sets and thresholds, `/predict` using the metadata's threshold |
+| `tests/test_api_texts.py` | one API version (2.0.0), no stale `/docs` texts (threshold, units per model type), example versions equal the served model with a placeholder fallback, `/health` feature version and threshold, unchanged `/predict` and `/explain` fields |
 | `tests/test_model_loader.py` | pointer loading and override, SHA-256 check, version warning, the committed production model |
 | `tests/test_app.py` | `/health` and `/predict`: success, 503 cases, every 422 rule |
 | `tests/test_monitoring.py` | `/stats` counters, latency, label counts, `unmatched`, thread safety, JSON access log |

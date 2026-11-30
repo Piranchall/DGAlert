@@ -1,11 +1,12 @@
 # DGAlert: instructions for Claude Code
 
 DGAlert classifies a domain name as `benign` or `dga` from the string alone. MLOps course project
-(two members: Piranchal 29050, Muhammad Hussain 28985). Milestone 1 is tagged `v1.0-milestone1`.
-We are now doing Milestone 2 (Docker, CI/CD, deployment, monitoring) plus the KaizenML retraining loop.
+(two members: Piranchal 29050, Muhammad Hussain 28985). Milestone 1 is tagged `v1.0-milestone1`
+and Milestone 2 is tagged `v2.0-milestone2`. We are now in the final phase.
 
-The work is split into **slices**, defined in `docs/M2_SLICES.md`. When asked to "do slice X",
-read that slice in full and follow the workflow below.
+The work is split into **slices**. Final-phase slices come from the user's prompts (or from
+`docs/FINAL_SLICES.md` once it exists); the Milestone 2 slices are in `docs/M2_SLICES.md`. When
+asked to "do slice X", read that slice in full and follow the workflow below.
 
 ## Environment
 

@@ -2,11 +2,14 @@ name: Retrain
 
 # One round of the retraining loop (src/retrain.py): phase in the next batch of held-out families,
 # train, and run the promotion gate against the production model.
-# - Real rounds: dispatch by hand on main with dry_run unticked. When the gate promotes, the run
-#   opens the PR "retrain: round <n> (automated)" from retrain/round-<n>, which needs a review.
-# - The weekly schedule is always a dry run: data and training are deterministic, so a real weekly
-#   run would only repeat the same result (a rejected batch is retried unchanged).
-# The MLflow store and the round report are uploaded as an artifact on every run.
+# - Real rounds: dispatch by hand on main with dry_run unticked. The round's MLflow run is appended
+#   to the committed store mlflow_kaizen/, and every real round opens a PR from
+#   retrain/round-<n>-run<run id> that needs a review:
+#   - promoted: "retrain: round <n> (automated)": model, latest.json, reports and the store;
+#   - rejected: "retrain: round <n> rejected (automated)": the round report and the store only.
+# - The weekly schedule is always a dry run (the committed store is never changed): data and
+#   training are deterministic, so a real weekly run would only repeat the same result.
+# The working MLflow store and the round report are uploaded as an artifact on every run.
 
 on:
   workflow_dispatch:
@@ -69,7 +72,9 @@ jobs:
         run: |
           round="$(python -c 'import json; p = json.load(open("models/production/latest.json")); print(int(p.get("round", 0)) + 1)')"
           echo "round=$round" >> "$GITHUB_OUTPUT"
-          open="$(gh pr list --head "retrain/round-$round" --state open --json number --jq 'length')"
+          # A promotion PR and a record-only (rejected) PR both use retrain/round-<n>-<attempt>.
+          export ROUND_PREFIX="retrain/round-$round-"
+          open="$(gh pr list --state open --limit 200 --json headRefName --jq '[.[] | select(.headRefName | startswith($ENV.ROUND_PREFIX))] | length')"
           if [ "$open" != "0" ]; then
             echo "::notice::the PR for round $round is already open: nothing to do until it is merged or closed"
             echo "skip=true" >> "$GITHUB_OUTPUT"
@@ -85,6 +90,7 @@ jobs:
           python -m src.prepare_data
           python -m src.prepare_retrain --eval-report "$RUNNER_TEMP/eval_frozen.json"
 
+      # GITHUB_ACTIONS=true: a real round writes its run back into mlflow_kaizen/; a dry run never.
       - name: Retrain and run the gate
         id: retrain
         if: steps.pending.outputs.skip != 'true'
@@ -107,7 +113,7 @@ jobs:
         with:
           name: retrain-round-${{ steps.pending.outputs.round }}-run-${{ github.run_id }}
           path: |
-            mlflow_local/
+            mlflow_kaizen_work/
             reports/retrain/
           if-no-files-found: warn
           retention-days: 90
@@ -115,13 +121,19 @@ jobs:
       # PRs opened with GITHUB_TOKEN do not trigger other workflows, so CI would never run on them
       # and the ruleset would block the merge: this step uses a fine-grained token (this repo only,
       # Contents and Pull requests read/write).
-      - name: Open the promotion PR
-        if: steps.retrain.outputs.promoted == 'true' && env.DRY_RUN == 'false'
+      # Every real round opens a PR: a promotion (model + store) or a record of the rejection (store
+      # and round report only). The bot never commits anything under .github/: the token has no
+      # Workflows permission, so the step stops if such a file is staged.
+      - name: Open the round PR
+        if: steps.retrain.outputs.round != '' && env.DRY_RUN == 'false'
         env:
           GH_TOKEN: ${{ secrets.RETRAIN_PR_TOKEN }}
           GH_REPO: ${{ github.repository }}
           ROUND: ${{ steps.retrain.outputs.round }}
+          ATTEMPT: ${{ steps.retrain.outputs.attempt }}
+          PROMOTED: ${{ steps.retrain.outputs.promoted }}
           SUMMARY: ${{ steps.retrain.outputs.summary }}
+          REPORT: ${{ steps.retrain.outputs.report }}
         run: |
           if [ -z "$GH_TOKEN" ]; then
             echo "::error::the RETRAIN_PR_TOKEN secret is not set"
@@ -137,15 +149,25 @@ jobs:
             if [ "$member" != "$owner" ]; then reviewer="$member"; fi
           done
 
-          branch="retrain/round-$ROUND"
+          branch="retrain/round-$ROUND-$ATTEMPT"
           git switch -c "$branch"
-          git add models/production "reports/retrain/round_$ROUND.json" "reports/retrain/round_$ROUND.md" reports/production_model.json
+          git add mlflow_kaizen "$REPORT" "$SUMMARY"
+          if [ "$PROMOTED" = "true" ]; then
+            title="retrain: round $ROUND (automated)"
+            git add models/production reports/production_model.json
+          else
+            title="retrain: round $ROUND rejected (automated)"
+          fi
+          if git diff --cached --name-only | grep -q '^\.github/'; then
+            echo "::error::refusing to commit files under .github/"
+            exit 1
+          fi
           git -c user.name="github-actions[bot]" \
             -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -m "retrain: round $ROUND (automated)"
+            commit -m "$title"
           git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$branch"
           gh pr create --base main --head "$branch" \
-            --title "retrain: round $ROUND (automated)" \
+            --title "$title" \
             --body-file "$SUMMARY" \
             --reviewer "$reviewer"
-          echo "opened the PR for round $ROUND (author $owner, reviewer $reviewer)" >> "$GITHUB_STEP_SUMMARY"
+          echo "opened the PR for round $ROUND, attempt $ATTEMPT (author $owner, reviewer $reviewer)" >> "$GITHUB_STEP_SUMMARY"

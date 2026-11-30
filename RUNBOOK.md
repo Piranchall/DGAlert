@@ -171,10 +171,20 @@ Each image contains its model, so rolling back a model is first an image rollbac
    curl.exe -s https://dgalert.onrender.com/health   # model_version = the good model
    ```
 
-2. **Revert the retraining PR that promoted the bad model** (retraining PRs exist from S11 onward)
-   with `git revert -m 1 <its merge commit>` in a new PR, so that the next merge does not redeploy
-   the bad model. The revert restores the previous `models/production/` files. Merging it deploys
-   automatically. Check `model_version` in `/health` again.
+2. **Restore the previous model files in a new PR**, so that the next merge does not redeploy the
+   bad model. Roll back `models/production/` (and `reports/production_model.json`, which describes
+   it) to their state before the retraining PR that promoted the bad model, and nothing else:
+
+   ```powershell
+   git switch -c fix/model-rollback
+   git restore --source=<merge commit of that retraining PR>^1 --staged --worktree models/production reports/production_model.json
+   git commit -m "fix: roll back the production model to <good model_version>"
+   ```
+
+   **Do not revert the whole retraining PR.** Since C3 every round PR also adds the round's MLflow
+   run to `mlflow_kaizen/` and its report to `reports/retrain/`. Those records stay: they show what
+   was promoted and why. Merging the rollback PR deploys automatically. Check `model_version` in
+   `/health` again.
 
 **Do not revert #30** (S1, "Production model in the repo"). It added `models/production/`, so
 reverting it deletes the only production model: the next image would start `unhealthy` (503, no

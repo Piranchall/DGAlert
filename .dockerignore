@@ -15,6 +15,7 @@ mlruns/
 mlflow.db
 mlflow_local/
 mlflow_m1/
+mlflow_kaizen*/
 
 # Local model candidates; only the committed production model goes into the image
 models/*

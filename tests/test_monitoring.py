@@ -44,6 +44,7 @@ def test_empty_collector_snapshot() -> None:
     }
     assert snapshot["predictions"] == {
         "count": 0,
+        "by_endpoint": {"POST /predict": 0, "POST /explain": 0},
         "by_label": {"benign": 0, "dga": 0},
         "mean_probability_dga": None,
         "out_of_scope": 0,
@@ -58,7 +59,7 @@ def test_collector_averages() -> None:
     stats.record_request("GET /health", 200, 3.0)
     stats.record_prediction("dga", 0.9)
     stats.record_prediction("benign", 0.1)
-    stats.record_prediction("benign", 0.2)
+    stats.record_prediction("benign", 0.2, endpoint="POST /explain")
 
     snapshot = stats.snapshot()
     assert snapshot["requests"]["total"] == 3
@@ -71,6 +72,7 @@ def test_collector_averages() -> None:
     }
     assert snapshot["predictions"] == {
         "count": 3,
+        "by_endpoint": {"POST /predict": 2, "POST /explain": 1},
         "by_label": {"benign": 2, "dga": 1},
         "mean_probability_dga": 0.4,
         "out_of_scope": 0,
@@ -145,13 +147,16 @@ def test_label_counts_match_predictions(client: TestClient) -> None:
     domains = ["google.com", "moiqidfvjjhjmndqp.in", "teco.com.tw", "qxxsoxcwrcplo.net"]
     results = [client.post("/predict", json={"domain": d}).json() for d in domains]
     client.post("/predict", json={"domain": "-bad.com"})  # rejected: not a prediction
-    client.post("/explain", json={"domain": "github.com"})  # /explain is not counted
+    explained = [client.post("/explain", json={"domain": d}).json() for d in ("github.com",)]
+    client.post("/explain", json={"domain": "-bad.com"})  # rejected: not a prediction
 
     predictions = client.get("/stats").json()["predictions"]
-    labels = [r["label"] for r in results]
-    assert predictions["count"] == len(results)
+    every = results + explained  # /explain predictions are counted too (C4)
+    labels = [r["label"] for r in every]
+    assert predictions["count"] == len(every)
+    assert predictions["by_endpoint"] == {"POST /predict": len(results), "POST /explain": 1}
     assert predictions["by_label"] == {"benign": labels.count("benign"), "dga": labels.count("dga")}
-    expected_mean = sum(r["probability"] for r in results) / len(results)
+    expected_mean = sum(r["probability"] for r in every) / len(every)
     assert predictions["mean_probability_dga"] == pytest.approx(expected_mean, abs=1e-4)
 
 

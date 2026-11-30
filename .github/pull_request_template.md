@@ -1,6 +1,6 @@
 ## Slice
 
-<!-- Slice ID and name from docs/M2_SLICES.md, e.g. S3: /stats monitoring -->
+<!-- Slice ID and name from the slice plan (docs/FINAL_SLICES.md or docs/M2_SLICES.md), e.g. F3: Robustness criterion and baseline round -->
 
 ## Summary
 

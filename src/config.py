@@ -176,7 +176,16 @@ RETRAIN_REPORTS_DIR: Path = REPORTS_DIR / "retrain"  # round_<n>.json (committed
 RETRAIN_MODEL_TYPE: str = "hgb"
 # How a retrained challenger is scored and served (written to its latest.json on promotion).
 RETRAIN_FEATURE_VERSION: str = "v1"
+# How the challenger's threshold is set (src.thresholds, src.retrain):
+#   "fixed":      RETRAIN_THRESHOLD (0.5), as in Milestone 2; F6 switches to "target_fpr";
+#   "target_fpr": chosen on the validation split's benign rows (never the frozen eval set) so that
+#                 at most TARGET_FPR of them are flagged. The champion keeps its own threshold.
+# TARGET_FPR was declared on 1 Dec, before any round used it: just below the M1 champion's
+# frozen-set false-positive rate of 0.1066, so a tuned model never raises false alarms above M1's.
+RETRAIN_THRESHOLD_MODE: str = "fixed"
+RETRAIN_THRESHOLD_MODES: tuple[str, ...] = ("fixed", "target_fpr")
 RETRAIN_THRESHOLD: float = DGA_THRESHOLD
+TARGET_FPR: float = 0.10
 # Fixed HistGradientBoostingClassifier parameters, chosen once by scripts/select_hgb_params.py on
 # the validation split (fit on train_fit, F1 on validation; results in
 # reports/retrain/hgb_param_search.json). Best F1 0.8902 (lr 0.05, 400 iterations, 63 leaves);

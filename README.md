@@ -644,7 +644,45 @@ The response for `wedding-muscle.com`, a held-out matsnu domain:
 - **Retraining on matsnu swaps one shortcut for another:** recall on the frozen eval set rose from
   0.056 to 0.873, but
   hyphenated benign sites were flagged too and the gate rejected it. Hyphen-insensitive features
-  are the planned fix.
+  are the fix ([feature set v2](#hyphen-safe-features-v2-final-phase)).
+
+### Hyphen-safe features: v2 (final phase)
+
+`scripts/explore_hyphen_options.py` compared four fixes **without ever reading the frozen eval
+set**: trained on `train_fit`, seen-family metrics on `validation`, and matsnu learnability from
+the matsnu pool split by second-level label into half A (trained on) and half B (measured). Every
+model is `hgb` with `HGB_PARAMS` and a threshold for a 0.10 validation false-positive rate; each
+option is trained without (`round0`) and with matsnu half A.
+
+```powershell
+venv\Scripts\python -m scripts.explore_hyphen_options   # about 4 min; MLflow experiment dgalert-final-explore (local store)
+```
+
+The decision rule was declared before the first run: eligible options still detect at least 90%
+of detected validation DGA domains after inserting 1, 2 and 3 hyphens (`src/hyphens.py`) **and**
+classify all six sanity domains correctly, in both variants (the sanity requirement was added to
+the slice's rule before the first run, since the gate requires it); then the highest matsnu recall
+on half B with matsnu, ties within 0.02 going to the higher seen F1. From
+[`reports/explore/hyphen_options.md`](reports/explore/hyphen_options.md), with matsnu half A:
+
+| Option | Seen F1 | matsnu (half B) | Still detected after 1 / 2 / 3 hyphens | Eligible |
+|---|---|---|---|---|
+| A: v1 | 0.8837 | 0.4162 | 0.0106 / 0.0021 / 0.0000 | no |
+| B: v1 features without hyphens, no `hyphen_count` | 0.8720 | 0.1932 | 1.0 / 1.0 / 1.0 | yes |
+| C: v1 + hyphenated training copies | 0.8786 | 0.4119 | 0.9294 / 0.0052 / 0.0188 | no |
+| **D: B + `hyphen_count`, monotonic** | 0.8728 | **0.4477** | 1.0 / 1.0 / 1.0 | yes |
+
+**D is registered as feature set `v2`:** the 14 v1 features computed on the label with its
+hyphens removed, plus `hyphen_count` with an increasing monotonic constraint (`monotonic_cst`,
+passed to the model by `src.retrain`), so inserting hyphens can never lower P(dga). Robustness
+costs about 0.011 seen F1 against A. Without matsnu, D equals B exactly: no training DGA label has
+a hyphen, so the constraint leaves `hyphen_count` unused. With matsnu, whose labels are 90%
+hyphenated, the hyphen becomes a DGA signal, which B cannot use.
+
+On `wedding-muscle.com` (a real hyphenated site), a v2 model trained on `train_fit` gives
+`hyphen_count` a contribution of exactly 0.0 in `/explain`; trained with the whole matsnu pool,
++0.16 log-odds. Both leave it benign at their thresholds (P(dga) 0.531 < 0.559, 0.566 < 0.589).
+The served model stays v1 until F6 sets `RETRAIN_FEATURE_VERSION = "v2"`.
 
 ### dyre and the tree models
 
@@ -845,6 +883,8 @@ The live calls are in [Quick start, step 5](#5-deployment).
   the share still flagged is **0.0000**, and the demo domain drops from P(dga) 0.996 to 0.0067
   (`hyphen_count` −7.50 log-odds). **0 of the 76771 training DGA rows** have a hyphen, and round 1
   showed retraining on matsnu alone does not fix it. Run it with `python -m scripts.hyphen_evasion`.
+  Feature set `v2` removes it ([hyphen-safe features](#hyphen-safe-features-v2-final-phase)); the
+  served model uses it from F6.
 - **False alarms dominate when DGA is rare.** gb's false-positive rate is **0.1066** (1 − benign
   recall 0.8934). In 10,000 domains with 1% DGA, gb finds about 89 of the 100 (`recall_seen`
   0.8853) but flags about 1,055 of the 9,900 benign ones: only about 7.7% of alerts are real
@@ -913,6 +953,9 @@ On pushes to `main` and `v*` tags, `build` pushes **the image it just tested** t
 | `tests/test_docker.py` | `GIT_SHA` in `/health`; `Dockerfile` and `.dockerignore` checks |
 | `tests/test_explain.py` | `/explain` shape and agreement with `/predict`; SHAP additivity for gb, hgb, rf and logreg |
 | `tests/test_hyphen_evasion.py` | hyphen insertion keeps the suffix and splits the label in the middle |
+| `tests/test_hyphens.py` | `insert_hyphens`: exactly k hyphens, never leading, trailing or adjacent, seeded and order independent, `None` without room |
+| `tests/test_hyphen_safe_features.py` | v1 values unchanged (golden hash), v2 is option D, hyphen-free features unchanged by inserted hyphens, P(dga) never lowered by hyphens, `monotonic_cst` passed by `src.retrain`, `/explain` for a v2 model |
+| `tests/test_explore_hyphen_options.py` | never opens the frozen eval set (poisoned file, patched readers, source scan), deterministic report, grouped matsnu halves, augmentation, the decision rule, the committed report follows it |
 
 ## Citations
 

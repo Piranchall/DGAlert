@@ -18,6 +18,7 @@ from src import config
 from src import gate as gate_module
 from src.features import FEATURE_NAMES, extract_features
 from src.gate import committed_sha256, decide, write_decision
+from src.model_loader import ModelInfo
 from src.prepare_retrain import content_hash
 
 GROUP_SIZES = {"benign": 200, "fam_a": 200, "matsnu": 100, "nymaim": 100}
@@ -96,6 +97,10 @@ def model(
 CHAMPION = model()
 
 
+V1 = ModelInfo("v1", 0.5, tuple(FEATURE_NAMES))  # how the M1 models are scored
+BOTH_V1 = {"champion_info": V1, "challenger_info": V1}
+
+
 def run(challenger: LookupModel, prior: list[str] | None = None, **kwargs) -> dict:
     return decide(
         CHAMPION,
@@ -104,6 +109,7 @@ def run(challenger: LookupModel, prior: list[str] | None = None, **kwargs) -> di
         NEW,
         PRIOR if prior is None else prior,
         expected_sha256=kwargs.get("expected_sha256", EVAL_HASH),
+        **BOTH_V1,
     )
 
 
@@ -263,7 +269,8 @@ def test_stored_metrics_are_ignored() -> None:
 def test_default_expected_hash_is_the_committed_one() -> None:
     committed = json.loads(config.EVAL_FROZEN_REPORT_PATH.read_text(encoding="utf-8"))
     assert committed_sha256() == committed["sha256"]
-    decision = decide(CHAMPION, model(new_tp=50), EVAL, NEW, PRIOR)  # synthetic set: other hash
+    # synthetic set: other hash
+    decision = decide(CHAMPION, model(new_tp=50), EVAL, NEW, PRIOR, **BOTH_V1)
     assert decision["failed"] == ["frozen_eval_hash"]
     assert decision["eval_frozen"]["expected_sha256"] == committed["sha256"]
 
@@ -279,7 +286,7 @@ def test_default_expected_hash_is_the_committed_one() -> None:
 )
 def test_configuration_errors_raise(new: list[str], prior: list[str], message: str) -> None:
     with pytest.raises(ValueError, match=message):
-        decide(CHAMPION, CHAMPION, EVAL, new, prior, expected_sha256=EVAL_HASH)
+        decide(CHAMPION, CHAMPION, EVAL, new, prior, expected_sha256=EVAL_HASH, **BOTH_V1)
 
 
 def test_decision_json_is_deterministic(tmp_path: Path) -> None:
@@ -328,7 +335,13 @@ def test_end_to_end_with_real_models() -> None:
     )
 
     decision = decide(
-        champion, challenger, eval_frozen, ["matsnu"], [], expected_sha256=content_hash(eval_frozen)
+        champion,
+        challenger,
+        eval_frozen,
+        ["matsnu"],
+        [],
+        expected_sha256=content_hash(eval_frozen),
+        **BOTH_V1,
     )
     new = reason(decision, "new_family_recall")
     assert new["challenger"] > new["champion"]

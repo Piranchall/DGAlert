@@ -30,10 +30,10 @@ import pandas as pd
 from sklearn.metrics import f1_score, precision_score, recall_score
 
 from src import config
-from src.features import FEATURE_NAMES, extract_features
+from src.features import features_for_domain
 from src.metrics import against_benign, dga_probability, threshold_free
+from src.model_loader import ModelInfo
 from src.prepare_retrain import content_hash
-from src.train import predict
 
 # Float tolerance at the boundaries, so a difference of exactly a threshold passes.
 TOLERANCE = 1e-9
@@ -50,26 +50,36 @@ def _share(mask: pd.Series) -> float:
     return float(mask.mean()) if len(mask) else 0.0
 
 
-def sanity_labels(model: Any) -> dict[str, str]:
-    """The label the model gives each sanity domain."""
+def sanity_labels(model: Any, info: ModelInfo) -> dict[str, str]:
+    """The label the model gives each sanity domain, with its own features and threshold."""
     domains = [domain for domain, _ in config.SANITY_DOMAINS]
-    x = pd.DataFrame([extract_features(d) for d in domains], columns=FEATURE_NAMES)
-    predicted = predict(model, x)
-    return {d: "dga" if p == 1 else "benign" for d, p in zip(domains, predicted, strict=True)}
+    x = pd.concat(
+        [features_for_domain(d, info.feature_version) for d in domains], ignore_index=True
+    )
+    p = model.predict_proba(x)[:, 1]
+    return {d: "dga" if v >= info.threshold else "benign" for d, v in zip(domains, p, strict=True)}
 
 
 def score(
-    model: Any, eval_frozen: pd.DataFrame, new_families: list[str], prior_families: list[str]
+    model: Any,
+    info: ModelInfo,
+    eval_frozen: pd.DataFrame,
+    new_families: list[str],
+    prior_families: list[str],
 ) -> dict[str, Any]:
-    """Every number the gate needs for one model, computed from its predictions on eval_frozen."""
+    """Every number the gate needs for one model, from its predictions on eval_frozen.
+
+    The rows are featurized with the model's own feature version (src.features.model_input: the
+    stored columns for v1, computed from sld otherwise) and cut at the model's own threshold.
+    """
     y = (eval_frozen["label"] == "dga").astype(int)
-    pred = predict(model, eval_frozen)
+    p = dga_probability(model, eval_frozen, info.feature_version)
+    pred = pd.Series((p >= info.threshold).astype(int), index=eval_frozen.index)
     is_dga = y == 1
     seen = ~eval_frozen["family"].isin(config.HELD_OUT_FAMILIES)
     new = is_dga & eval_frozen["family"].isin(new_families)
     prior = is_dga & eval_frozen["family"].isin(prior_families)
     correct = (pred == y).groupby(eval_frozen["family"]).mean().sort_index()
-    p = dga_probability(model, eval_frozen)
     return {
         "overall": {
             "precision": float(precision_score(y, pred, zero_division=0)),
@@ -81,7 +91,7 @@ def score(
         "prior_family_recall": _share(pred[prior] == 1) if prior.any() else None,
         "false_positive_rate": _share(pred[~is_dga] == 1),
         "per_family_recall": {family: float(r) for family, r in correct.items()},
-        "sanity": sanity_labels(model),
+        "sanity": sanity_labels(model, info),
         # Reported only, never a criterion.
         "threshold_free": {
             "overall": threshold_free(y, p),
@@ -276,20 +286,27 @@ def decide(
     new_families: list[str],
     prior_families: list[str] | None = None,
     expected_sha256: str | None = None,
+    *,
+    champion_info: ModelInfo,
+    challenger_info: ModelInfo,
 ) -> dict[str, Any]:
     """Score both models on eval_frozen and decide whether the challenger is promoted.
 
     new_families: the families added to training in this round. prior_families: the families
     phased in during earlier rounds (S11 passes phased_in_families from the production
     latest.json). expected_sha256 defaults to the hash in reports/eval_frozen.json.
+    champion_info / challenger_info: each model's feature version and threshold (required: the two
+    models may use different ones, and each is scored with its own).
     """
     prior_families = list(prior_families or [])
     _check_families(eval_frozen, new_families, prior_families)
     expected = expected_sha256 or committed_sha256()
     actual = content_hash(eval_frozen)
 
-    champion_scores = score(champion, eval_frozen, new_families, prior_families)
-    challenger_scores = score(challenger, eval_frozen, new_families, prior_families)
+    champion_scores = score(champion, champion_info, eval_frozen, new_families, prior_families)
+    challenger_scores = score(
+        challenger, challenger_info, eval_frozen, new_families, prior_families
+    )
     results = criteria(champion_scores, challenger_scores, actual, expected)
     return {
         "promote": all(r["passed"] for r in results),
@@ -297,6 +314,10 @@ def decide(
         "reasons": results,
         "new_families": sorted(new_families),
         "prior_families": sorted(prior_families),
+        "models": {
+            "champion": _scoring(champion_info),
+            "challenger": _scoring(challenger_info),
+        },
         "eval_frozen": {"sha256": actual, "expected_sha256": expected, "rows": len(eval_frozen)},
         "thresholds": {
             "min_new_family_recall_gain": config.GATE_MIN_NEW_FAMILY_RECALL_GAIN,
@@ -309,6 +330,10 @@ def decide(
             "challenger": _rounded_scores(challenger_scores),
         },
     }
+
+
+def _scoring(info: ModelInfo) -> dict[str, Any]:
+    return {"feature_version": info.feature_version, "threshold": info.threshold}
 
 
 def write_decision(decision: dict[str, Any], path: Path) -> None:

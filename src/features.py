@@ -1,15 +1,22 @@
-"""Feature extraction for domain names: normalize_domain(), FEATURE_NAMES, extract_features().
+"""Feature extraction for domain names: normalize_domain(), feature sets, extract_features().
 
 This is the single source of truth for features. Every other module imports from here.
 
 All features are computed on the second-level label only (mail.google.co.uk -> "google").
 The n-gram tables and the dictionary come from the committed English word list
 (data/reference/english_words.txt), never from training data. They are built once, at import.
+
+Feature sets are versioned (FEATURE_SETS): every model records the version it was trained on
+(feature_version in its latest.json), and everything that scores a model builds that version.
+"v1" is the 15 features below; FEATURE_NAMES, extract_features() and feature_frame() are v1.
 """
 
+import hashlib
 import math
 import re
 from collections import Counter
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from pathlib import Path
 
 import pandas as pd
@@ -235,9 +242,79 @@ def extract_features(domain: str) -> list[float]:
 
 
 def feature_frame(domain: str) -> pd.DataFrame:
-    """One-row DataFrame of extract_features(domain) with FEATURE_NAMES columns.
+    """One-row DataFrame of extract_features(domain) with FEATURE_NAMES columns (v1).
 
     This is the model input format used in training (src.train passes df[FEATURE_NAMES]), so
     scikit-learn sees the same column names and the logreg pipeline can select its subset.
     """
     return pd.DataFrame([extract_features(domain)], columns=FEATURE_NAMES)
+
+
+# ---------------------------------------------------------------------------
+# Feature sets (versions)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class FeatureSet:
+    """A named feature set: its column names and how to compute them from a second-level label."""
+
+    names: tuple[str, ...]
+    compute: Callable[[str], list[float]]
+
+
+DEFAULT_FEATURE_VERSION = "v1"
+FEATURE_SETS: dict[str, FeatureSet] = {
+    "v1": FeatureSet(names=tuple(FEATURE_NAMES), compute=label_features),
+}
+
+
+class UnknownFeatureVersionError(ValueError):
+    """No feature set is registered under this version."""
+
+
+def feature_set(version: str) -> FeatureSet:
+    try:
+        return FEATURE_SETS[version]
+    except KeyError:
+        known = ", ".join(sorted(FEATURE_SETS))
+        raise UnknownFeatureVersionError(
+            f"unknown feature version {version!r} (known: {known})"
+        ) from None
+
+
+def features_for_labels(
+    labels: Iterable[str], version: str = DEFAULT_FEATURE_VERSION
+) -> pd.DataFrame:
+    """Feature frame of one version for a column of second-level labels (one row per label)."""
+    fs = feature_set(version)
+    return pd.DataFrame([fs.compute(label) for label in labels], columns=list(fs.names))
+
+
+def features_for_domain(domain: str, version: str = DEFAULT_FEATURE_VERSION) -> pd.DataFrame:
+    """One-row feature frame of one version for a raw domain (normalized first)."""
+    return features_for_labels([second_level_label(domain)], version)
+
+
+def model_input(rows: pd.DataFrame, version: str) -> pd.DataFrame:
+    """A model's input columns for processed rows (which carry an sld column and v1 columns).
+
+    v1 uses the stored columns, so nothing is recomputed; any other version is computed from the
+    sld column. The rows themselves are never changed.
+    """
+    fs = feature_set(version)
+    if version == DEFAULT_FEATURE_VERSION:
+        return rows[list(fs.names)]
+    return features_for_labels(rows["sld"], version).set_axis(rows.index)
+
+
+def wordlist_sha256(words: Iterable[str] = WORDS) -> str:
+    """SHA-256 of the parsed word list: the sorted words joined by "\\n", UTF-8.
+
+    Hashing the parsed words (not the file bytes) gives the same value on a CRLF checkout
+    (Windows) and an LF one (Docker, CI).
+    """
+    return hashlib.sha256("\n".join(sorted(words)).encode("utf-8")).hexdigest()
+
+
+WORDLIST_SHA256: str = wordlist_sha256()

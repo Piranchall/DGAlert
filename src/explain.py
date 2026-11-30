@@ -21,7 +21,7 @@ import shap
 from sklearn.compose import ColumnTransformer
 from sklearn.pipeline import Pipeline
 
-from src.features import FEATURE_NAMES, feature_frame
+from src.features import DEFAULT_FEATURE_VERSION, feature_set, features_for_domain
 
 DGA_CLASS = 1  # train.py encodes dga as 1, benign as 0
 TREE_MODEL_TYPES = ("gb", "rf", "hgb")
@@ -60,9 +60,13 @@ def selected_features(column_transformer: ColumnTransformer) -> list[str]:
 class DomainExplainer:
     """Explains one model's predictions; build it once and reuse it for every request."""
 
-    def __init__(self, model: Any, model_type: str) -> None:
+    def __init__(
+        self, model: Any, model_type: str, feature_version: str = DEFAULT_FEATURE_VERSION
+    ) -> None:
         self.model = model
         self.model_type = model_type
+        self.feature_version = feature_version
+        self.feature_names = list(feature_set(feature_version).names)
         self.output_units = OUTPUT_UNITS.get(model_type)
         self.dga_column = dga_index(model)
         if model_type in TREE_MODEL_TYPES:
@@ -75,8 +79,9 @@ class DomainExplainer:
             raise ValueError(f"No explainer for model type {model_type!r}")
 
     def contributions(self, domain: str) -> tuple[float, np.ndarray, np.ndarray]:
-        """(base value, contribution per FEATURE_NAMES, feature values) for one domain."""
-        x = feature_frame(domain)
+        """(base value, contribution per feature, feature values) for one domain, in the order of
+        the model's feature set."""
+        x = features_for_domain(domain, self.feature_version)
         values = x.to_numpy()[0]
         if self.tree_explainer is not None:
             base, contrib = self._tree_contributions(x)
@@ -101,11 +106,11 @@ class DomainExplainer:
         standardized = preprocess.transform(x)[0]
         coefs = clf.coef_[0]  # binary: coefficients for classes_[1]
         sign = 1.0 if self.dga_column == 1 else -1.0
-        contrib = np.zeros(len(FEATURE_NAMES))
+        contrib = np.zeros(len(self.feature_names))
         for name, coef, z in zip(
             selected_features(preprocess[-1]), coefs, standardized, strict=True
         ):
-            contrib[FEATURE_NAMES.index(name)] = sign * coef * z
+            contrib[self.feature_names.index(name)] = sign * coef * z
         return float(sign * clf.intercept_[0]), contrib
 
     def explain(self, domain: str, top_k: int | None = 5) -> Explanation:
@@ -116,7 +121,7 @@ class DomainExplainer:
             order = order[:top_k]
         top = [
             {
-                "feature": FEATURE_NAMES[i],
+                "feature": self.feature_names[i],
                 "value": float(values[i]),
                 "contribution": float(contrib[i]),
             }
@@ -125,6 +130,8 @@ class DomainExplainer:
         return Explanation(base_value=base, top_contributing_features=top)
 
 
-def build_explainer(model: Any, model_type: str) -> DomainExplainer:
-    """Build the explainer for a loaded model (model_type comes from latest.json)."""
-    return DomainExplainer(model, model_type)
+def build_explainer(
+    model: Any, model_type: str, feature_version: str = DEFAULT_FEATURE_VERSION
+) -> DomainExplainer:
+    """Build the explainer for a loaded model (model_type and feature_version from latest.json)."""
+    return DomainExplainer(model, model_type, feature_version)

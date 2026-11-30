@@ -257,15 +257,54 @@ def feature_frame(domain: str) -> pd.DataFrame:
 
 @dataclass(frozen=True)
 class FeatureSet:
-    """A named feature set: its column names and how to compute them from a second-level label."""
+    """A named feature set: its column names and how to compute them from a second-level label.
+
+    monotonic_cst: per column, +1 (P(dga) may only rise with the value), -1 or 0 (free); None for
+    no constraints. It belongs to the feature set, and src.retrain passes it to the model.
+    """
 
     names: tuple[str, ...]
     compute: Callable[[str], list[float]]
+    monotonic_cst: tuple[int, ...] | None = None
+
+
+# ---------------------------------------------------------------------------
+# Hyphen-safe candidates (F2): v1 reads a hyphen as a strong benign signal, so one inserted hyphen
+# hides a detected DGA domain. These compute the v1 features on the label with its hyphens
+# removed, so inserting hyphens cannot change them. v1 itself is unchanged.
+# ---------------------------------------------------------------------------
+
+HYPHEN_FREE_NAMES: tuple[str, ...] = tuple(n for n in FEATURE_NAMES if n != "hyphen_count")
+
+
+def hyphen_free_features(label: str) -> list[float]:
+    """Option B: the 14 v1 features other than hyphen_count, on the label without hyphens."""
+    values = dict(zip(FEATURE_NAMES, label_features(label.replace("-", "")), strict=True))
+    return [values[name] for name in HYPHEN_FREE_NAMES]
+
+
+def hyphen_safe_features(label: str) -> list[float]:
+    """Option D: option B plus hyphen_count of the original label (last column)."""
+    return [*hyphen_free_features(label), float(label.count("-"))]
+
+
+HYPHEN_FREE_SET = FeatureSet(names=HYPHEN_FREE_NAMES, compute=hyphen_free_features)
+# hyphen_count may only raise P(dga): a hyphen can never make a domain look more benign.
+HYPHEN_SAFE_SET = FeatureSet(
+    names=(*HYPHEN_FREE_NAMES, "hyphen_count"),
+    compute=hyphen_safe_features,
+    monotonic_cst=(*(0 for _ in HYPHEN_FREE_NAMES), 1),
+)
 
 
 DEFAULT_FEATURE_VERSION = "v1"
+# v2 = option D of scripts/explore_hyphen_options.py, chosen by its declared rule
+# (reports/explore/hyphen_options.json): the 14 v1 features on the label without hyphens, plus
+# hyphen_count with an increasing monotonic constraint. Retraining uses it from F6 on
+# (config.RETRAIN_FEATURE_VERSION).
 FEATURE_SETS: dict[str, FeatureSet] = {
     "v1": FeatureSet(names=tuple(FEATURE_NAMES), compute=label_features),
+    "v2": HYPHEN_SAFE_SET,
 }
 
 

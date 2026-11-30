@@ -1,0 +1,392 @@
+{
+  "slice": "F2",
+  "target_fpr": 0.1,
+  "seed": 42,
+  "hgb_params": {
+    "learning_rate": 0.1,
+    "max_iter": 200,
+    "max_leaf_nodes": 63,
+    "min_samples_leaf": 20,
+    "early_stopping": false,
+    "random_state": 42
+  },
+  "augment_dga_share": 0.1,
+  "data": {
+    "train_fit_rows": 138248,
+    "validation_benign_rows": 7582,
+    "validation_dga_rows": 7797,
+    "matsnu_half_a_rows": 1234,
+    "matsnu_half_b_rows": 1175
+  },
+  "rule": {
+    "eligible": "in both variants: at least 0.9 of the detected validation DGA rows still detected with each of k = 1, 2, 3 hyphens, and all six sanity domains classified correctly",
+    "amendment": "the sanity-domain requirement was added to the slice's declared rule on 1 Dec, before the first run (the gate requires it, so an option failing it could never be promoted)",
+    "choose": "the highest with_matsnu matsnu recall on half B among eligible options",
+    "tie": "options within 0.02 of that recall are tied; the higher with_matsnu seen F1 wins, then the option letter"
+  },
+  "options": {
+    "A": {
+      "description": "v1 (current)",
+      "features": [
+        "length",
+        "digit_ratio",
+        "vowel_ratio",
+        "hyphen_count",
+        "entropy",
+        "unique_char_ratio",
+        "longest_consonant_run",
+        "digit_letter_transitions",
+        "bigram_mean_logfreq",
+        "trigram_mean_logfreq",
+        "bigram_unseen_ratio",
+        "dict_coverage",
+        "dict_word_count",
+        "longest_dict_word_ratio",
+        "is_dict_word"
+      ],
+      "monotonic_cst": null,
+      "augment": false,
+      "variants": {
+        "round0": {
+          "threshold": 0.5396,
+          "validation_fpr": 0.099974,
+          "seen_f1": 0.887227,
+          "roc_auc": 0.963243,
+          "matsnu_recall_half_b": 0.034043,
+          "sanity_correct": 6,
+          "sanity_wrong": [],
+          "detected_validation_dga": 6821,
+          "evasion": {
+            "1": {
+              "still_detected": 0.0,
+              "rows": 6821,
+              "skipped": 0
+            },
+            "2": {
+              "still_detected": 0.0,
+              "rows": 6821,
+              "skipped": 0
+            },
+            "3": {
+              "still_detected": 0.0,
+              "rows": 6821,
+              "skipped": 0
+            }
+          },
+          "training_rows": 138248
+        },
+        "with_matsnu": {
+          "threshold": 0.5552,
+          "validation_fpr": 0.099974,
+          "seen_f1": 0.883742,
+          "roc_auc": 0.961782,
+          "matsnu_recall_half_b": 0.41617,
+          "sanity_correct": 6,
+          "sanity_wrong": [],
+          "detected_validation_dga": 6773,
+          "evasion": {
+            "1": {
+              "still_detected": 0.01063,
+              "rows": 6773,
+              "skipped": 0
+            },
+            "2": {
+              "still_detected": 0.002067,
+              "rows": 6773,
+              "skipped": 0
+            },
+            "3": {
+              "still_detected": 0.0,
+              "rows": 6773,
+              "skipped": 0
+            }
+          },
+          "training_rows": 139482
+        }
+      }
+    },
+    "B": {
+      "description": "v1 features on the label without hyphens, no hyphen_count",
+      "features": [
+        "length",
+        "digit_ratio",
+        "vowel_ratio",
+        "entropy",
+        "unique_char_ratio",
+        "longest_consonant_run",
+        "digit_letter_transitions",
+        "bigram_mean_logfreq",
+        "trigram_mean_logfreq",
+        "bigram_unseen_ratio",
+        "dict_coverage",
+        "dict_word_count",
+        "longest_dict_word_ratio",
+        "is_dict_word"
+      ],
+      "monotonic_cst": null,
+      "augment": false,
+      "variants": {
+        "round0": {
+          "threshold": 0.559,
+          "validation_fpr": 0.099974,
+          "seen_f1": 0.873156,
+          "roc_auc": 0.957375,
+          "matsnu_recall_half_b": 0.187234,
+          "sanity_correct": 6,
+          "sanity_wrong": [],
+          "detected_validation_dga": 6629,
+          "evasion": {
+            "1": {
+              "still_detected": 1.0,
+              "rows": 6629,
+              "skipped": 0
+            },
+            "2": {
+              "still_detected": 1.0,
+              "rows": 6629,
+              "skipped": 0
+            },
+            "3": {
+              "still_detected": 1.0,
+              "rows": 6629,
+              "skipped": 0
+            }
+          },
+          "training_rows": 138248
+        },
+        "with_matsnu": {
+          "threshold": 0.574,
+          "validation_fpr": 0.099974,
+          "seen_f1": 0.871967,
+          "roc_auc": 0.95682,
+          "matsnu_recall_half_b": 0.193191,
+          "sanity_correct": 6,
+          "sanity_wrong": [],
+          "detected_validation_dga": 6613,
+          "evasion": {
+            "1": {
+              "still_detected": 1.0,
+              "rows": 6613,
+              "skipped": 0
+            },
+            "2": {
+              "still_detected": 1.0,
+              "rows": 6613,
+              "skipped": 0
+            },
+            "3": {
+              "still_detected": 1.0,
+              "rows": 6613,
+              "skipped": 0
+            }
+          },
+          "training_rows": 139482
+        }
+      }
+    },
+    "C": {
+      "description": "v1 plus hyphenated copies of 10% of the training DGA rows",
+      "features": [
+        "length",
+        "digit_ratio",
+        "vowel_ratio",
+        "hyphen_count",
+        "entropy",
+        "unique_char_ratio",
+        "longest_consonant_run",
+        "digit_letter_transitions",
+        "bigram_mean_logfreq",
+        "trigram_mean_logfreq",
+        "bigram_unseen_ratio",
+        "dict_coverage",
+        "dict_word_count",
+        "longest_dict_word_ratio",
+        "is_dict_word"
+      ],
+      "monotonic_cst": null,
+      "augment": true,
+      "variants": {
+        "round0": {
+          "threshold": 0.567,
+          "validation_fpr": 0.099974,
+          "seen_f1": 0.879576,
+          "roc_auc": 0.959042,
+          "matsnu_recall_half_b": 0.029787,
+          "sanity_correct": 6,
+          "sanity_wrong": [],
+          "detected_validation_dga": 6716,
+          "evasion": {
+            "1": {
+              "still_detected": 0.92436,
+              "rows": 6716,
+              "skipped": 0
+            },
+            "2": {
+              "still_detected": 0.0,
+              "rows": 6716,
+              "skipped": 0
+            },
+            "3": {
+              "still_detected": 0.0,
+              "rows": 6716,
+              "skipped": 0
+            }
+          },
+          "training_rows": 145145
+        },
+        "with_matsnu": {
+          "threshold": 0.574,
+          "validation_fpr": 0.099974,
+          "seen_f1": 0.878621,
+          "roc_auc": 0.957785,
+          "matsnu_recall_half_b": 0.411915,
+          "sanity_correct": 6,
+          "sanity_wrong": [],
+          "detected_validation_dga": 6703,
+          "evasion": {
+            "1": {
+              "still_detected": 0.929435,
+              "rows": 6703,
+              "skipped": 0
+            },
+            "2": {
+              "still_detected": 0.005222,
+              "rows": 6703,
+              "skipped": 0
+            },
+            "3": {
+              "still_detected": 0.018798,
+              "rows": 6703,
+              "skipped": 0
+            }
+          },
+          "training_rows": 146503
+        }
+      }
+    },
+    "D": {
+      "description": "B plus hyphen_count with a monotonic (increasing) constraint",
+      "features": [
+        "length",
+        "digit_ratio",
+        "vowel_ratio",
+        "entropy",
+        "unique_char_ratio",
+        "longest_consonant_run",
+        "digit_letter_transitions",
+        "bigram_mean_logfreq",
+        "trigram_mean_logfreq",
+        "bigram_unseen_ratio",
+        "dict_coverage",
+        "dict_word_count",
+        "longest_dict_word_ratio",
+        "is_dict_word",
+        "hyphen_count"
+      ],
+      "monotonic_cst": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1
+      ],
+      "augment": false,
+      "variants": {
+        "round0": {
+          "threshold": 0.559,
+          "validation_fpr": 0.099974,
+          "seen_f1": 0.873156,
+          "roc_auc": 0.957375,
+          "matsnu_recall_half_b": 0.187234,
+          "sanity_correct": 6,
+          "sanity_wrong": [],
+          "detected_validation_dga": 6629,
+          "evasion": {
+            "1": {
+              "still_detected": 1.0,
+              "rows": 6629,
+              "skipped": 0
+            },
+            "2": {
+              "still_detected": 1.0,
+              "rows": 6629,
+              "skipped": 0
+            },
+            "3": {
+              "still_detected": 1.0,
+              "rows": 6629,
+              "skipped": 0
+            }
+          },
+          "training_rows": 138248
+        },
+        "with_matsnu": {
+          "threshold": 0.5722,
+          "validation_fpr": 0.099974,
+          "seen_f1": 0.872785,
+          "roc_auc": 0.956467,
+          "matsnu_recall_half_b": 0.44766,
+          "sanity_correct": 6,
+          "sanity_wrong": [],
+          "detected_validation_dga": 6624,
+          "evasion": {
+            "1": {
+              "still_detected": 1.0,
+              "rows": 6624,
+              "skipped": 0
+            },
+            "2": {
+              "still_detected": 1.0,
+              "rows": 6624,
+              "skipped": 0
+            },
+            "3": {
+              "still_detected": 1.0,
+              "rows": 6624,
+              "skipped": 0
+            }
+          },
+          "training_rows": 139482
+        }
+      }
+    }
+  },
+  "decision": {
+    "eligible": [
+      "B",
+      "D"
+    ],
+    "ineligible": {
+      "A": [
+        "round0: 0.0 still detected with 1 hyphen(s) (< 0.9)",
+        "round0: 0.0 still detected with 2 hyphen(s) (< 0.9)",
+        "round0: 0.0 still detected with 3 hyphen(s) (< 0.9)",
+        "with_matsnu: 0.01063 still detected with 1 hyphen(s) (< 0.9)",
+        "with_matsnu: 0.002067 still detected with 2 hyphen(s) (< 0.9)",
+        "with_matsnu: 0.0 still detected with 3 hyphen(s) (< 0.9)"
+      ],
+      "C": [
+        "round0: 0.0 still detected with 2 hyphen(s) (< 0.9)",
+        "round0: 0.0 still detected with 3 hyphen(s) (< 0.9)",
+        "with_matsnu: 0.005222 still detected with 2 hyphen(s) (< 0.9)",
+        "with_matsnu: 0.018798 still detected with 3 hyphen(s) (< 0.9)"
+      ]
+    },
+    "chosen": "D",
+    "best_matsnu_recall": 0.44766,
+    "tied": [
+      "D"
+    ],
+    "reason": "D: matsnu recall 0.44766 on half B with matsnu (the highest among eligible options B, D)"
+  }
+}

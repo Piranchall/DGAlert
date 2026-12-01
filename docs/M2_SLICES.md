@@ -6,7 +6,7 @@ member. In Claude Code, start a fresh session and say: `Do slice S3 from docs/M2
 
 Decisions already taken: Python **3.13** stays (we pinned the newest releases when the project started; numpy 2.5.4,
 shap 0.54.1 and scipy 1.18.1 declare Requires-Python >=3.12, so Python 3.11, the course's listed
-version, would need older pins, which we have not tested; instructor confirmation pending); deployment on
+version, would need older pins, which we have not tested); deployment on
 **Render** pulling a prebuilt image from **GHCR**; monitoring endpoint is **`/stats`**.
 
 ## Overview
@@ -312,8 +312,7 @@ D3 undocumented proposal deviations, D4 UMUDGA citation venue, D6 group-of-two n
   - Deployment, monitoring and retraining sections (if not already added by S7 and S11).
   - **Changes since the proposal**: Python 3.13 instead of 3.11 (we pinned the newest releases when the project
     started; numpy 2.5.4, shap 0.54.1 and scipy 1.18.1 declare Requires-Python >=3.12, so Python
-    3.11, the course's listed version, would need older pins, which we have not tested; instructor
-    confirmation pending);
+    3.11, the course's listed version, would need older pins, which we have not tested);
     committed sample instead of downloading in `prepare_data`; chrmor dataset not used; SQLite
     MLflow store; `.joblib`; `/stats` instead of `/metrics`; fresh Tranco per retrain dropped; gate
     redesigned, with the evidence.

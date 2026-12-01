@@ -22,8 +22,22 @@ member. In Claude Code, start a fresh session and say: `Do slice F3 from docs/FI
 - **Pre-registration.** Gate criteria, `TARGET_FPR`, the feature definitions and the retraining
   configuration are fixed in merged PRs **before** the real rounds that use them. After seeing a
   real round's result, nothing is changed in response; a rejection is recorded and explained.
-- **Python 3.13** stays, instructor confirmation pending (email in F0).
+- **Rebalance (added 2 Dec).** F8's subgroup analysis (`reports/final/subgroup_fpr.json`) showed
+  that the false-positive rate on **hyphenated** benign domains rose from 0.0% (M1) to 14.9%
+  (robustness baseline) and 21.9% (round 3), while other benign domains fell from 11.8% to 8.4%.
+  - **Cause:** phase-in rounds add only DGA rows, so the training data moves from about 50% to 54%
+    DGA and the model's base value rises (−0.18 to +0.45 log-odds). Borderline hyphenated
+    domains are pushed over the threshold.
+  - **The fix tested in F9 to F11:** balanced class weights, which keep a 50/50 prior whatever the
+    rounds add. Its decision rule, the new round kind, criterion 8 and every threshold are fixed in
+    this file before any run.
+  - **Disclosure:** the fix was chosen after seeing frozen-set subgroup numbers. It is tested in F9
+    on the validation split and held-out halves of the phase-in pool, never on the frozen eval
+    set, and the gate decides in F10.
+- **Python 3.13** stays.
 - **Final tag:** `v3.0-final`, on the commit that is deployed.
+- **The presentation** (`.pptx`, speaking script, live demo script and Q&A preparation) is made
+  outside the repo and is not a slice. It is prepared after F11, on the final results.
 
 ## Overview
 
@@ -37,34 +51,32 @@ member. In Claude Code, start a fresh session and say: `Do slice F3 from docs/FI
 | F5 | Drift signals in `/stats` | `feat/drift-signals` | Piranchal | F3 | Focus area |
 | F6 | Baseline and matsnu rounds | `feat/rounds-hyphen-safe` | Hussain | F2, F3, F5 (F4 if merged) | Option A |
 | F7 | Remaining rounds and results | `feat/rounds-summary` | Hussain | F6 | Focus area |
-| F8 | Final documentation | `docs/final-docs` | Piranchal | F7 | Required |
-| F9 | Presentation and demo script | `docs/presentation` | Hussain | F7 | Required |
-| F10 | Final release | `chore/final-release` | Piranchal | F8, F9 | Required |
+| F8 | Final documentation | `feat/subgroup-fpr`, `docs/final-docs` | Piranchal | F7 | Required |
+| F9 | Rebalance exploration | `feat/rebalance-explore` | Piranchal | F8 | Rebalance |
+| F10 | Criterion 8 and the rebalance round | `feat/rebalance-round` | Hussain | F9 | Rebalance |
+| F11 | Rebalance results in the docs | `docs/rebalance-results` | Piranchal | F10 | Rebalance |
+| F12 | Final release | `chore/final-release` | Piranchal | F11 | Required |
 
 Round PRs are opened by the retrain workflow with Piranchall's token, so their author is
 Piranchall and Hussain approves them.
 
-**Cut line if behind on Wed 9 Dec:** drop F4; F7 stops after the rounds already run. Never cut F8,
-F9 or F10.
+**Cut line:** if F10's rebalance round has not merged by **2 Dec, 16:00**, stop the rebalance. F11
+documents only what was merged (criterion 8, if its PR merged), F8's "Known limitations and
+possible improvements" keeps the rebalance as a possible improvement, and F12 goes ahead. Never cut
+F12.
 
-## Schedule (assumes the presentation in the week of 14 Dec; confirm on LMS)
+## Schedule (deadline 3 Dec)
 
 Commits must be spread across the days, not concentrated before the deadline (the course checks).
 
 | Day | Piranchal | Hussain |
 |---|---|---|
-| Tue 1 Dec | F0 | Review F0; send the instructor email |
-| Wed 2 | F1 | Review F1 |
-| Thu 3 | F3 (after F1 merges) | F2 (after F1 merges) |
-| Fri 4 | F3; review F2 | F2 |
-| Sat 5 | F5 (after F3 merges) | F4 (after F3 merges) |
-| Sun 6 | F5; review F4 | F6 config PR |
-| Mon 7 | Review F6 | F6 rounds: baseline, then matsnu (approve the round PRs) |
-| Tue 8 | Walk Hussain through F1, F3, F5 | F7 rounds 2 and 3 |
-| Wed 9 | F8 | F7 summary; walk Piranchal through F2, F4, F6 |
-| Thu 10 | F8 | F9 |
-| Fri 11 | F10: clean clones, tag | F9: first full rehearsal |
-| Sat 12 to Sun 13 | Rehearsals and viva practice, both | |
+| 30 Nov to 1 Dec (done) | F0, F1, F3, F5, F8 PR 1 | C1 to C4, F2, F4, F6 (and the test fix #74), F7; the five real rounds (#73, #75 to #77) |
+| Wed 2 Dec, morning | F8 PR 2; F9 | Review F8 PR 2 and F9 |
+| Wed 2 Dec, midday | Review F10 | F10 PR, then the rebalance round (dry run, real run, approve the round PR) |
+| Wed 2 Dec, afternoon | F11; then F12 (tag `v3.0-final`) | Review F11 and F12 |
+| Wed 2 Dec, evening | Presentation, rehearsal and viva practice, both (each explains the other's slices) | |
+| Thu 3 Dec | Upload the `.pptx` to LMS; present | |
 
 ---
 
@@ -78,10 +90,6 @@ Commits must be spread across the days, not concentrated before the deadline (th
   label `final`, assigned to the owner (`hmazhar008` or `Piranchall`).
 - `CONTRIBUTION.md`: fill the approver and date of #51's row (Piranchall, 1 Dec), and start a
   final-phase table (rows are added as PRs merge).
-
-**Manual**
-- Email the instructor: Python 3.13 instead of 3.11 (with the honest reason from
-  `docs/CHANGES_SINCE_PROPOSAL.md`) and the group of two. Keep the reply for F8.
 
 **Acceptance**
 - Issues F1 to F10 exist and are assigned. CI green.
@@ -97,14 +105,16 @@ false-positive rate, on data the gate never sees.
 - `config.py`: `TARGET_FPR = 0.10` (declared 1 Dec; just below the M1 champion's frozen-set FPR of
   0.1066, so a tuned model never raises false alarms above M1's level) and
   `RETRAIN_THRESHOLD_MODE = "fixed"` (keeps 0.5; F6 switches it to `"target_fpr"`).
-- `src/thresholds.py`: `choose_threshold(p_benign, target_fpr)` returns the smallest threshold
-  whose false-positive rate on the given benign probabilities is at most the target, plus the rate
-  achieved. Deterministic, handles ties.
+- `src/thresholds.py`: `choose_threshold(p_benign, target_fpr)` returns a threshold whose
+  false-positive rate on the given benign probabilities is at most the target (the midpoint of the
+  feasible interval, rounded to the fewest decimals that stay inside it), plus the rate achieved.
+  Deterministic, handles ties.
 - `src.retrain`: in `"target_fpr"` mode, the challenger's threshold is chosen on the **validation
   split's benign rows** (never the frozen set). `latest.json` records `threshold`,
   `threshold_mode`, `target_fpr` and the achieved validation FPR.
 - Gate report: ROC and PR curve points (about 100 per curve) for champion and challenger on the
-  frozen eval set, overall and for the new families. Reported only, not a criterion (for slides).
+  frozen eval set, overall and for the new families, with each model's operating point. Reported
+  only, not a criterion (for slides).
 - README "Retraining loop": how the threshold is chosen and why.
 
 **Acceptance**
@@ -136,9 +146,10 @@ it as feature set `v2`.
     model detects, the share still detected after inserting 1, 2 and 3 hyphens at random interior
     positions (seeded; never leading, trailing or next to another hyphen).
   - **Decision rule, declared here before running:** among options still detecting at least 90%
-    with 1, 2 and 3 hyphens, take the highest matsnu recall on half B after phase-in; within 0.02 of
-    each other, the higher seen F1. The 30 Nov exploration expects D. If the rule picks another
-    option, implement that one and say so in the PR.
+    with 1, 2 and 3 hyphens and classifying all six sanity domains correctly (in both variants),
+    take the highest matsnu recall on half B after phase-in; within 0.02 of each other, the higher
+    seen F1. The 30 Nov exploration expects D. If the rule picks another option, implement that one
+    and say so in the PR.
   - Log each option as an MLflow run (local store, experiment `dgalert-final-explore`); commit
     `reports/explore/hyphen_options.json` and `.md`.
 - Register the chosen option as feature set `"v2"`. Monotonic constraints belong to the feature
@@ -168,11 +179,11 @@ once.
 - **Round kinds** in `src.retrain` (`--kind`) and `retrain.yml` (input `kind`, a choice, default
   `phase_in`):
   - `phase_in`: as today, plus criterion 7.
-  - `robustness_baseline`: no new families and the batch does not advance. Criterion 1 becomes
-    "the champion fails criterion 7 and the challenger passes it"; criterion 3 allows a seen F1
-    drop of `ROBUSTNESS_BASELINE_MAX_SEEN_F1_DROP = 0.02`; all others unchanged. The gate refuses
-    this kind when the champion already passes criterion 7, so the larger tolerance can only buy
-    robustness, once.
+  - `robustness_baseline`: no new families and the batch does not advance. The new-family-recall
+    criterion becomes "the champion fails criterion 7 and the challenger passes it"; the seen-F1
+    criterion allows a drop of `ROBUSTNESS_BASELINE_MAX_SEEN_F1_DROP = 0.02`; all others
+    unchanged. The gate refuses this kind when the champion already passes criterion 7, so the
+    larger tolerance can only buy robustness, once.
 - Reports and `latest.json` record the round kind. Propose a naming scheme that keeps "round 1
   (matsnu, rejected 26 Nov)" clearly apart from the baseline round and later rounds.
 - README gate section: seven criteria, the baseline rule, why seen F1 cannot measure robustness,
@@ -206,21 +217,21 @@ looks different from what this model expects" and raises an alert.
 - **Reference per model:** the P(dga) histogram (10 equal bins on [0, 1]) and flag rate of the
   validation split's **benign** rows, because normal traffic is mostly benign. The balanced
   validation set would make normal traffic itself look like drift. `src.retrain` stores it in
-  `latest.json` for every challenger; `python -m src.drift_reference` adds it for the current
-  production model.
+  `latest.json` for every challenger. The M1 model gets no reference, because it was trained on the
+  validation rows.
 - **`/stats` `drift`:** over the last `DRIFT_WINDOW = 500` in-scope predictions (both endpoints):
-  flag rate, histogram, and the population stability index (PSI) against the reference. `alert` is
-  true when at least `DRIFT_MIN_PREDICTIONS = 200` are in the window and PSI is at least
-  `DRIFT_PSI_ALERT = 0.2` (a common rule of thumb). One WARNING log line when the alert switches on
-  and one when it switches off. A model without a reference reports `reference: null` and never
-  alerts.
-- `scripts/drift_demo.py --url`: sends a benign-looking batch, then a DGA-heavy one, and prints
-  `drift` after each.
+  flag rate, histogram, and the population stability index (PSI) against the reference. `alert`
+  switches on when at least `DRIFT_MIN_PREDICTIONS = 200` are in the window and PSI is at least
+  `DRIFT_PSI_ALERT = 0.2`, and switches off only when PSI falls below `DRIFT_PSI_CLEAR = 0.1`
+  (hysteresis). One WARNING log line when the alert switches on and one when it switches off. A
+  model without a reference reports `reference: null` and never alerts.
+- `scripts/drift_demo.py --url`: sends a benign batch drawn from the validation split, then a
+  DGA-heavy one, and prints `drift` after each.
 - README `/stats` section: what the signal means and does not mean (live traffic is unlabeled, so
   drift is a change in inputs, not a measured accuracy drop), and that the window resets on restart.
 
 **Acceptance**
-- Tests: PSI on a hand-computed example, alert on and off, window size, no reference.
+- Tests: PSI on a hand-computed example, alert on and off, hysteresis, window size, no reference.
 - In a local Docker run, the demo switches the alert on.
 
 ## F6: Baseline and matsnu rounds
@@ -239,7 +250,8 @@ looks different from what this model expects" and raises an alert.
    - `scripts/hyphen_evasion.py` against the live URL.
 
    Paste the outputs as a comment on the round PR.
-4. Dry run, then real run, kind `phase_in` (matsnu), with the same checks.
+4. Dry run, then real run, kind `phase_in` (matsnu), with the same checks, only after the baseline
+   round's PR has merged and the live `/health` shows its model.
 
 **If a round is rejected**
 - Merge its record PR, stop, and write up the reasons. Do not change anything in response
@@ -258,7 +270,7 @@ looks different from what this model expects" and raises an alert.
 - `scripts/rounds_summary.py`, reading only the committed `reports/retrain/*.json`, writes
   `reports/retrain/summary.json` and `.md`:
   - **per round:** kind, families, decision, seen F1, FPR, new-family recall, robustness for
-    k = 1 to 3, threshold;
+    k = 1 to 3, threshold, and the model in production after the round;
   - **per held-out family:** recall across rounds, including the control families never phased
     in;
   - **a chart:** an SVG of per-family recall by round for the slides, written directly with no
@@ -270,58 +282,162 @@ looks different from what this model expects" and raises an alert.
 
 ## F8: Final documentation
 
-**Do**
+Done as two PRs.
+
+**PR 1 (analysis, #80):** `scripts/subgroup_fpr.py` and the committed `reports/final/subgroup_fpr.*`:
+- the false-positive rate on hyphenated and non-hyphenated benign domains of the frozen eval set,
+  for M1 and every promoted model, each with its own feature version and threshold, with bootstrap
+  intervals;
+- the training class balance and base value per model;
+- `wedding-muscle.com` per model;
+- a reproduction of F1's threshold-only dry run (v1 + matsnu).
+
+Descriptive, not a gate decision.
+
+**PR 2 (documentation):**
 - **README:**
   - **Project Focus, final:** what was built; the Option A trade-off with numbers; the rounds
     table; robustness before and after; the drift demo.
-  - **Limitations:** private suffixes and punycode only flagged; Tranco label noise; the choice of
-    `TARGET_FPR`; single-seed results; the 30 Nov disclosure.
+  - **What the rounds showed:**
+    - cumulative drift across rounds;
+    - the class-balance shift and its worked example `wedding-muscle.com`;
+    - the hyphenated-benign false-alarm shift;
+    - the control families (banjori);
+    - mild forgetting;
+    - the threshold-only reproduction, and the 26 Nov rejection against the 1 Dec promotion.
+  - **Known limitations and possible improvements:** each item says what is missing, why it
+    matters and what the fix would be:
+    - private suffixes and punycode only flagged;
+    - Tranco label noise;
+    - the choice of `TARGET_FPR`;
+    - single-seed results;
+    - the 30 Nov disclosure;
+    - a check for control families;
+    - a floor against M1 or a total drift budget;
+    - the rebalance round (until F9 to F11 replace it with results).
+  - Every sentence that still describes M1 as the served model is updated.
   - **Quick start** still works as written.
-- **`docs/CHANGES_SINCE_PROPOSAL.md`:** the Option A gate change and the instructor's reply on
-  Python and group size.
+- **`docs/CHANGES_SINCE_PROPOSAL.md`:** the Option A gate change.
 - **`RUNBOOK.md`:** round kinds; rolling back a `v2` model; what to do when the drift alert fires.
 - **`AI_USAGE.md`:** final-phase use, including the 30 Nov to 1 Dec Claude chat analysis that
   informed Option A and the Claude Code slices; the review statement.
-- **`CONTRIBUTION.md`:** the final-phase member-to-task table from the merged PRs (C1 to C4, F
-  slices and round PRs). Each member writes their own reflection.
+- **`CONTRIBUTION.md`:** the final-phase member-to-task table from the merged PRs. Round PRs #73
+  to #77 are marked as opened by the retrain workflow under Piranchall's token and reviewed and
+  merged by Hussain. Each member writes their own reflection.
 
 **Acceptance**
 - The other member follows the README from a clean clone to a running container and a live call
   without help. Every number is traceable to a committed report. Tests pass.
 
-## F9: Presentation and demo script
+## F9: Rebalance exploration
 
 **Do**
-- **`docs/PRESENTATION.md`:** a slide outline for 10 to 12 minutes, with timings, covering each
-  item the course requires:
-  - the problem statement;
-  - the pipeline walkthrough;
-  - one MLflow screenshot (the retraining store, rounds side by side);
-  - CI passing on the latest tag;
-  - a live demo of `/predict` and `/explain` on the deployed service;
-  - the design trade-off, 1 to 2 minutes (robustness against seen F1, Option A);
-  - the focus area beyond the baseline (KaizenML rounds, the gate, drift signals).
-- **The live demo script, in PowerShell:**
-  - wake the service 5 minutes before;
-  - `/health`;
-  - `/predict` on one DGA and one benign domain;
-  - `/explain` on `wedding-muscle.com`;
-  - the hyphen trick now failing;
-  - `/stats` with `drift`.
+- **`src/subgroups.py`:** `is_hyphenated(sld)` and `subgroup_fpr(...)`, moved out of
+  `scripts/subgroup_fpr.py`, which then imports them. F10's criterion 8 uses the same code.
+- **Training with class weights:** `src.retrain` passes `RETRAIN_CLASS_WEIGHT` to the HGB.
+  - Add `RETRAIN_CLASS_WEIGHT = None` to `config.py` (today's behaviour; F10 switches it).
+  - Check that the pinned scikit-learn's `HistGradientBoostingClassifier` accepts
+    `class_weight="balanced"`; if not, pass equivalent `sample_weight`s.
+- **`scripts/explore_rebalance.py`.** It must never read `eval_frozen`.
+  - **Data:** for each phased-in family (matsnu, nymaim, simda, dyre, shiotob), split its
+    phase-in pool rows into halves A and B, grouped by second-level label and seeded. Train on
+    `train_fit` plus every half A. Measure seen-family metrics and benign subgroups on the
+    validation split, and phase-in recall on the halves B.
+  - **Options** (both `HistGradientBoostingClassifier` with `HGB_PARAMS`, feature set `v2` with
+    its monotonic constraint, threshold from `choose_threshold` at `TARGET_FPR` on the validation
+    benign rows):
+    - U: unweighted (today);
+    - W: `class_weight="balanced"`.
+  - **Measures per option:**
+    - the validation FPR on hyphenated and on non-hyphenated benign rows, with row counts and
+      bootstrap intervals for W − U;
+    - seen F1 and ROC-AUC;
+    - recall on the halves B, per family and pooled;
+    - hyphen robustness at k = 1, 2 and 3 (`src.robustness`, same rule);
+    - the six sanity domains;
+    - the training DGA share and the base value;
+    - the threshold.
+  - **`wedding-muscle.com`:** P(dga), label and the `hyphen_count` contribution for each option.
+    This is **reported only, never part of the rule**, because choosing by one hand-picked domain
+    would be cherry-picking.
+  - **Decision rule, declared here before running:** choose W only if all hold, comparing W with
+    U:
+    1. the hyphenated-benign FPR falls by at least 0.02;
+    2. seen F1 drops by at most 0.01;
+    3. pooled recall on the halves B drops by at most 0.02;
+    4. robustness is at least 0.90 at k = 1, 2 and 3;
+    5. all six sanity domains are correct.
 
-  Fallbacks: a local Docker run of the same tag, then screenshots.
-- **Q&A preparation:** likely questions per component, short answers with file pointers. Each
-  member practises answering on the other's code.
-- The `.pptx` is built from the outline and uploaded to LMS (not committed).
+    Otherwise keep U.
+  - Log both options as MLflow runs (local store, experiment `dgalert-final-explore`). Commit
+    `reports/explore/rebalance_options.json` and `.md`.
+- README: a short "Rebalance exploration" subsection with the command, the report link and the
+  rule's outcome.
 
 **Acceptance**
-- A full rehearsal with both members presenting, timed at no more than 12 minutes. The demo was run
-  once on campus Wi-Fi.
+- The report is identical across two runs. A test proves the script never opens `eval_frozen`.
+- With `RETRAIN_CLASS_WEIGHT = None`, re-scoring round 3 reproduces its committed report.
+- Tests: `src.subgroups` on hand-made rows; the class weight reaches the model; the decision rule
+  on hand-made results (each condition failing on its own).
+- `scripts/subgroup_fpr.py` still reproduces `reports/final/subgroup_fpr.json` byte for byte.
 
-## F10: Final release
+## F10: Criterion 8 and the rebalance round
+
+**Do (the PR, before any real round)**
+- **Criterion 8, every round kind:** on the frozen eval set's hyphenated benign rows, the
+  challenger's FPR may rise by at most `HYPHEN_FPR_MAX_RISE = 0.005` over the champion's. It uses
+  `src.subgroups`. Both values are reported, with row counts.
+- **Round kind `rebalance`** (`src.retrain --kind`, `retrain.yml` input `kind`):
+  - no new families; the batch does not advance; `phased_in_families` is unchanged;
+  - trains on `train_fit` plus all phased-in families' pool rows (the same rows as round 3);
+  - criterion 1 becomes "the hyphenated-benign FPR falls by at least
+    `REBALANCE_MIN_HYPHEN_FPR_DROP = 0.02`";
+  - every other criterion is unchanged: hash, seen F1 drop at most 0.01, FPR rise at most 0.005,
+    prior-family recall drop at most 0.02 (all five phased-in families), sanity, robustness
+    (criterion 7) and criterion 8.
+- **`config.py`:** `RETRAIN_CLASS_WEIGHT = "balanced"` if F9's rule chose W. If it kept U, this PR
+  adds criterion 8 only, and no round is run.
+- **`scripts/rounds_summary.py`** labels a `rebalance` round ("rebalance, <date>") and shows
+  criterion 8. `scripts/subgroup_fpr.py` picks up a promoted rebalance model.
+- README gate section: eight criteria, the rebalance kind, and the rebalance disclosure from
+  "Decisions already taken".
+
+**Acceptance (the PR)**
+- Tests: criterion 8 pass and fail; the rebalance kind promotes and rejects; criterion 1 replaced
+  for that kind only; the batch is unchanged.
+- Re-scoring round 3 gives the same PROMOTE, with criterion 8 reported.
+- The tests hold for any production model (as fixed in #74).
+
+**Manual, after the PR merges (Actions, on `main`, only if F9 chose W)**
+1. Dry run, kind `rebalance`; paste the summary.
+2. Real run, same kind. Its PR (promotion or record) runs CI; Hussain approves and merges.
+3. After a promotion, the live checks: `/health`, `/explain` on `wedding-muscle.com` and
+   `scripts/hyphen_evasion.py --url`. Post the outputs on the round PR.
+
+If the round is rejected, merge its record PR and stop. Change nothing.
+
+## F11: Rebalance results in the docs
+
+**Do**
+- Regenerate and commit `reports/retrain/summary.*` and `reports/final/subgroup_fpr.*` with the
+  rebalance round, whether promoted or rejected.
+- **README:**
+  - "What the rounds showed": the rebalance round's result, with numbers;
+  - "Known limitations and possible improvements": replace the rebalance item with its result;
+    keep the rest;
+  - the `wedding-muscle.com` worked example: add the rebalance model's row.
+- `docs/CHANGES_SINCE_PROPOSAL.md`: criterion 8 and the rebalance kind.
+- `RUNBOOK.md`: the `rebalance` round kind.
+
+**Acceptance**
+- Every number is traceable to a committed report. Tests pass.
+
+## F12: Final release
 
 **Do**
 - `src.__version__ = "3.0.0"`.
+- `CONTRIBUTION.md`: rows for F8 PR 2, F9, F10 (and its round PR, if any), F11 and this PR. Each
+  member's reflection is written by that member.
 - Clean clone on both laptops: Quick start and the full test suite.
 - After this PR merges: tag `v3.0-final` on the merge commit, and confirm:
   - CI is green on the tag;
@@ -336,7 +452,7 @@ looks different from what this model expects" and raises an alert.
 
 ---
 
-## Not in the final phase
+## Known limitations and possible improvements (not done in this phase)
 
 - Scoring the label below a private suffix (only flagged out of scope, since S4).
 - Filtering Tranco label noise.

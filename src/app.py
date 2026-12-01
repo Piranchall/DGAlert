@@ -304,12 +304,45 @@ class PredictionStats(BaseModel):
     out_of_scope: int = Field(description="Of those predictions, how many had in_scope false.")
 
 
+class DriftReference(BaseModel):
+    source: str = Field(description="Rows the reference was computed on.")
+    rows: int
+    bins: int
+    histogram: list[float] = Field(description="Share of reference P(dga) values per equal bin.")
+    flag_rate: float = Field(description="Share of reference rows at or above the threshold.")
+    feature_version: str
+    threshold: float
+
+
+class DriftStats(BaseModel):
+    window: int = Field(description="Size of the window: the last in-scope predictions.")
+    count: int = Field(description="Predictions in the window now (in-scope, both endpoints).")
+    flag_rate: float | None = Field(description="Share of the window labelled dga.")
+    histogram: list[float] = Field(description="Share of the window's P(dga) per equal bin.")
+    psi: float | None = Field(
+        description="Population stability index against the reference; null without one."
+    )
+    alert: bool = Field(
+        description="Switches on when count >= min_predictions and psi >= psi_alert, and off only "
+        "when psi falls below psi_clear (in between it keeps its state). Live traffic is "
+        "unlabeled: this is a change in the inputs, not a measured accuracy drop."
+    )
+    min_predictions: int
+    psi_alert: float = Field(description="PSI at or above which the alert switches on.")
+    psi_clear: float = Field(description="PSI below which an active alert switches off.")
+    reference: DriftReference | None = Field(
+        description="The served model's reference (validation benign rows); null when the model "
+        "has none (the M1 model), and then the alert never fires."
+    )
+
+
 class StatsResponse(BaseModel):
     model_version: str | None = Field(description="null when no model is loaded.")
     started_at: str = Field(description="UTC start time of this process; counters start here.")
     uptime_seconds: float
     requests: RequestStats
     predictions: PredictionStats
+    drift: DriftStats
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -341,6 +374,18 @@ class StatsResponse(BaseModel):
                         "by_label": {"benign": 2, "dga": 1},
                         "mean_probability_dga": 0.3349,
                         "out_of_scope": 1,
+                    },
+                    "drift": {
+                        "window": 500,
+                        "count": 2,
+                        "flag_rate": 0.5,
+                        "histogram": [0.5, 0, 0, 0, 0, 0, 0, 0, 0, 0.5],
+                        "psi": None,
+                        "alert": False,
+                        "min_predictions": 200,
+                        "psi_alert": 0.2,
+                        "psi_clear": 0.1,
+                        "reference": None,
                     },
                 }
             ]
@@ -375,6 +420,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     except Exception:
         logger.exception("Could not load the model; /predict and /explain will return 503")
     if app.state.model is not None:
+        app.state.stats = StatsCollector(served_drift_reference(app.state.metadata, app.state.info))
+    if app.state.model is not None:
         try:
             app.state.explainer = build_explainer(
                 app.state.model, app.state.metadata["model_type"], app.state.info.feature_version
@@ -382,6 +429,28 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         except Exception:
             logger.exception("Could not build the explainer; /explain will return 503")
     yield
+
+
+def served_drift_reference(metadata: dict[str, Any], info: ModelInfo) -> dict[str, Any] | None:
+    """The model's drift reference, if it has one computed with its own features and threshold."""
+    reference = metadata.get("drift_reference")
+    if reference is None:
+        logger.info("No drift reference for this model: /stats drift never alerts")
+        return None
+    if (reference.get("feature_version"), reference.get("threshold")) != (
+        info.feature_version,
+        info.threshold,
+    ):
+        logger.warning(
+            "Ignoring the drift reference: computed for features %s and threshold %s, but the "
+            "model uses %s and %s",
+            reference.get("feature_version"),
+            reference.get("threshold"),
+            info.feature_version,
+            info.threshold,
+        )
+        return None
+    return reference
 
 
 DESCRIPTION = """
@@ -574,6 +643,8 @@ def stats(request: Request) -> StatsResponse:
     predictions covers both /predict and /explain (per endpoint under predictions.by_endpoint).
     Counters are kept in memory and reset when the service restarts. Health checks call /health
     regularly, so requests.total rises on its own; read "POST /predict" under by_endpoint.
+    drift compares the last in-scope predictions with the served model's reference (null for a
+    model without one, which then never alerts).
     """
     snapshot = request.app.state.stats.snapshot()
     version = request.app.state.metadata.get("version") if request.app.state.model else None

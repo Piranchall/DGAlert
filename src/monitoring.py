@@ -4,6 +4,9 @@ Counters live in process memory: they start at zero whenever the service starts,
 every restart (including when Render puts an idle free-tier service to sleep).
 
 FastAPI runs sync endpoints in a thread pool, so StatsCollector guards its counters with a lock.
+
+Drift (F5, src.drift): in-scope predictions also go into a window compared with the served model's
+reference; when its alert switches on or off, one WARNING line is logged (logger dgalert.drift).
 """
 
 import json
@@ -15,8 +18,11 @@ from collections import Counter
 from datetime import UTC, datetime
 from typing import Any
 
+from src.drift import DriftWindow
+
 ACCESS_LOGGER_NAME = "dgalert.access"
 ACCESS_HANDLER_NAME = "dgalert-access-stdout"
+drift_logger = logging.getLogger("dgalert.drift")
 
 # Key for requests that matched no route (e.g. 404 scans), so the endpoint keys stay bounded.
 UNMATCHED_ENDPOINT = "unmatched"
@@ -60,8 +66,9 @@ class _EndpointStats:
 class StatsCollector:
     """Thread-safe request counts and latency (overall and per endpoint), and /predict labels."""
 
-    def __init__(self) -> None:
+    def __init__(self, drift_reference: dict[str, Any] | None = None) -> None:
         self._lock = threading.Lock()
+        self._drift = DriftWindow(drift_reference)
         self.started_at = datetime.now(UTC)
         self._started_monotonic = time.monotonic()
         self._overall = _EndpointStats()
@@ -83,13 +90,33 @@ class StatsCollector:
         in_scope: bool = True,
         endpoint: str = PREDICT_ENDPOINT,
     ) -> None:
-        """One successful prediction, from /predict or /explain (endpoint tells them apart)."""
+        """One successful prediction, from /predict or /explain (endpoint tells them apart).
+
+        In-scope predictions also go into the drift window; out-of-scope ones (private suffixes,
+        punycode) do not, since the model does not really score them.
+        """
+        switched = None
         with self._lock:
             self._label_counts[label] += 1
             self._probability_total += probability
             self._predictions_by_endpoint[endpoint] += 1
             if not in_scope:
                 self._out_of_scope += 1
+            else:
+                switched = self._drift.add(probability, label == "dga")
+                drift = self._drift.snapshot() if switched else None
+        if switched:
+            drift_logger.warning(
+                "drift alert %s: PSI %s over the last %s in-scope predictions (on at >= %s, off "
+                "below %s; flag rate %s, reference flag rate %s)",
+                switched,
+                drift["psi"],
+                drift["count"],
+                drift["psi_alert"],
+                drift["psi_clear"],
+                drift["flag_rate"],
+                drift["reference"]["flag_rate"],
+            )
 
     def snapshot(self) -> dict[str, Any]:
         """All counters as plain JSON-ready values (model_version is added by the API)."""
@@ -117,6 +144,7 @@ class StatsCollector:
                     "mean_probability_dga": average(self._probability_total, predictions, 4),
                     "out_of_scope": self._out_of_scope,
                 },
+                "drift": self._drift.snapshot(),
             }
 
 

@@ -8,8 +8,7 @@ Quotes are from our Milestone 0 proposal. Each number names the committed file i
      (`Dockerfile`).
    - **Why:** we pinned the newest releases when the project started (`requirements.txt`).
      numpy 2.5.4, shap 0.54.1 and scipy 1.18.1 declare `Requires-Python >=3.12`, so Python 3.11
-     (the course's listed version) would need older pins, which we have not tested. Instructor
-     confirmation is pending.
+     (the course's listed version) would need older pins, which we have not tested.
 2. **A committed sample instead of the full UMUDGA dataset.** The proposal describes UMUDGA as
    "~30M labeled DGA domains across 50 malware families", and `prepare_data.py` as the step that
    "downloads UMUDGA + Tranco".
@@ -79,10 +78,33 @@ Quotes are from our Milestone 0 proposal. Each number names the committed file i
     `v*` tags, publishes the image to GHCR as `sha-<short sha>`, and a `deploy` job ships that exact
     image to Render ([CI](../README.md#ci), [Deployment](../README.md#deployment)).
 13. **Evidently (listed as optional) is not used.** Drift is measured through per-family recall and
-    ROC-AUC on the frozen evaluation set instead. Drift signals in `/stats` are planned for the
-    final presentation.
+    ROC-AUC on the frozen evaluation set instead, and in `/stats` by a population stability index
+    of live predictions against each model's reference (final phase, F5).
 14. **The UMUDGA citation.** The proposal names "an accompanying paper in Computers & Security".
     The dataset itself is described in *Data in Brief* 30 (2020), 105400, which is the reference
     we use everywhere ([Citations](../README.md#citations)).
 15. **Reviews.** The proposal's mitigation says "Both members review every PR". What the records
     show is in [CONTRIBUTION.md](../CONTRIBUTION.md).
+16. **The gate changed again in the final phase (Option A).** Milestone 2's gate let seen F1 drop by
+    at most 0.01, and it had no robustness check, while one inserted hyphen hid every DGA domain the
+    M1 model detected.
+    - **Now:**
+      - **A seventh criterion for every round:** of the challenger's detected seen-family DGA domains
+        (a sample of 2,000), at least 0.90 must still be detected after inserting 1, 2 and 3
+        hyphens.
+      - **A one-time `robustness_baseline` round:** it adds no families, requires the champion to
+        fail that criterion and the challenger to pass it, and allows a seen-F1 drop of up to 0.02.
+        It is refused once the champion passes.
+      - **The challenger's threshold** is chosen on validation for a 0.10 false-positive rate.
+      - **The features are the hyphen-safe `v2`.**
+      - **All were fixed in merged PRs before the real rounds** (pre-registration).
+    - **Why:** every fix for hyphen evasion costs seen F1, so the 0.01 limit alone would have rejected
+      all of them. Threshold tuning alone is not enough: v1 + matsnu at a tuned threshold (0.5717)
+      passes all six Milestone 2 criteria but still detects only 0.0080 after one hyphen
+      (`reports/final/subgroup_fpr.json`).
+    - **Evidence:** the baseline round (`reports/retrain/baseline_run46674015899.json`) paid −0.0137
+      seen F1 (0.889092 → 0.875389). It raised robustness from 0.0 to 1.0 at k = 1, 2 and 3, and
+      lowered the false-positive rate from 0.1066 to 0.0916.
+    - **What it cost:** after round 3 the served model flags 21.9% of hyphenated benign domains
+      (M1: 0.0%), and its seen F1 is 0.8653 (M1: 0.8891). The README's "What the rounds showed"
+      lists these, and "Known limitations and possible improvements" the fixes.

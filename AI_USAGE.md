@@ -2,9 +2,10 @@
 
 We used two AI tools, both from Anthropic.
 
-- **Claude Code** wrote code, tests and documentation in the repository, in both milestones.
-- **Claude (chat, claude.ai)** helped plan both milestones, write the prompts and rules we gave
-  Claude Code, and review its plans.
+- **Claude Code** wrote code, tests and documentation in the repository, in both milestones and
+  the final phase.
+- **Claude (chat, claude.ai)** helped plan each phase, write the prompts and rules we gave Claude
+  Code, and review its plans.
 
 ## Milestone 1
 
@@ -103,6 +104,48 @@ Code ran when we asked:
 - **PR descriptions:** those of #37 to #43 end with "Generated with Claude Code"; those of #28 to
   #35 do not, although Claude Code wrote them too.
 
+## Final phase
+
+### Claude (chat): the analysis behind Option A, and planning
+
+- **30 Nov to 1 Dec: the analysis that informed Option A.**
+  - We asked Claude in a chat to analyse why hyphen evasion and the false-positive rate conflict.
+  - It scored candidate fixes (hyphen-free features, augmentation, a monotonic `hyphen_count`) and
+    thresholds, **on the frozen evaluation set, with a single seed**. That set is reserved for
+    promotion decisions.
+  - Its numbers, in the appendix of `docs/FINAL_SLICES.md`, are for orientation only. They led us
+    to Option A (a robustness criterion plus a one-time baseline round) and `TARGET_FPR = 0.10`.
+  - **Disclosure:** because of that, the feature choice was made again on validation and half the
+    matsnu pool (F2, `reports/explore/hyphen_options.md`). Every setting was fixed in merged PRs
+    before the real rounds. The README's "Known limitations and possible improvements" repeats
+    this.
+- **Planning:** the chat drafted `docs/FINAL_SLICES.md` (F0 to F10) and reviewed each slice plan
+  Claude Code presented, before we approved, changed or rejected it.
+
+### Claude Code: the final-phase slices
+
+- **The same rules as Milestone 2** (`CLAUDE.md`): identity check, plan first and wait for
+  approval, stay inside the slice, tests with every change, ruff and the full suite before
+  hand-over.
+- **It never committed, pushed, opened, approved or merged a PR.** The slice owner ran every git
+  and `gh` command, and the other member reviewed and merged.
+- **What it wrote:** the code, tests and documentation of the corrections C1 to C4 and the slices
+  F0 to F8 (including #74, the test fix for any production model). It also ran the local analyses
+  and checks we asked for:
+  - the local dry runs reproducing round 1;
+  - `scripts/explore_hyphen_options.py`;
+  - the Docker mechanics test of the drift alert;
+  - `scripts/rounds_summary.py`;
+  - `scripts/subgroup_fpr.py`, which reproduces F1's threshold-only dry run from model files read
+    out of git history and checked against their SHA-256.
+- **What it did not do:** run the real retraining rounds. We started them in GitHub Actions.
+  - The retrain workflow opened their PRs (#73, #75 to #77) under Piranchall's token.
+  - Hussain reviewed and merged them, and checked the live service on each.
+- **Commit trailers:** none of the 40 non-merge commits after #51 carries a `Co-Authored-By:
+  Claude` trailer; we asked for the hand-over commands without it. Claude Code helped write every
+  one of those commits except the bot's round commits. Its PR descriptions end with "Generated with
+  Claude Code".
+
 ## Our responsibility
 
 - **Review.** The Milestone 1 version of this file said "both members reviewed every pull request
@@ -114,6 +157,9 @@ Code ran when we asked:
   - In Milestone 2, #33 and #34 were merged without a review. Since the ruleset was created on
     25 Nov, every pull request needs the other member's approval, and every one merged since has
     it. Details are in [CONTRIBUTION.md](CONTRIBUTION.md#approvals-in-a-group-of-two-d6).
+  - In the final phase, every merged pull request (#51, #66 to #80) was approved through GitHub's
+    review feature by the member who did not author it. For the automated round PRs (#73, #75 to
+    #77), opened under Piranchall's token, that was Hussain.
 - **Running the code:** we ran the pipeline, the training, the API, the deployment and the
   retraining workflow ourselves.
 - **Understanding:** We have understood the codebase and are able to explain it.

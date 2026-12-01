@@ -179,6 +179,26 @@ BOOTSTRAP_RESAMPLES: int = 1000
 BOOTSTRAP_CONFIDENCE: float = 0.95
 BOOTSTRAP_SEED: int = SEED
 ROUND_KINDS: tuple[str, ...] = ("phase_in", "robustness_baseline")
+
+# ---------------------------------------------------------------------------
+# Drift signals in /stats (src.drift, F5)
+# ---------------------------------------------------------------------------
+# Each model's reference: the P(dga) histogram (DRIFT_BINS equal bins on [0, 1]) and flag rate of
+# the validation split's benign rows (normal traffic is mostly benign; the balanced validation set
+# would make normal traffic itself look like drift). It must come from rows the model did not
+# train on: retrained models (train_fit) qualify; the M1 model (all of train) does not and has none.
+DRIFT_BINS: int = 10
+DRIFT_WINDOW: int = 500  # last in-scope predictions (both /predict and /explain)
+DRIFT_MIN_PREDICTIONS: int = 200  # no alert with fewer predictions in the window
+# Hysteresis with the standard PSI bands: the alert switches on at PSI >= 0.2 (a significant
+# shift) and off only below 0.1 (no shift); between them it keeps its previous state, so a PSI
+# hovering around 0.2 does not flap.
+DRIFT_PSI_ALERT: float = 0.2
+DRIFT_PSI_CLEAR: float = 0.1
+DRIFT_PSI_EPSILON: float = 1e-4  # floor for empty bins (PSI is infinite otherwise)
+# scripts/drift_demo.py: committed benign batch, drawn from the validation split's benign rows.
+DRIFT_DEMO_BENIGN_PATH: Path = DATA_DIR / "demo" / "drift_benign.txt"
+DRIFT_DEMO_BATCH: int = 250
 ROBUSTNESS_BASELINE_MAX_SEEN_F1_DROP: float = 0.02
 # scripts/hyphen_evasion.py --url: labels per k sent to a live service (3 x 50 = 150 requests), so
 # the free Render instance and the /stats drift window are not flooded.

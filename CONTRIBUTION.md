@@ -100,12 +100,31 @@ and [AI_USAGE.md](AI_USAGE.md#our-responsibility)).
 ## Final-phase tasks
 
 Built from the pull requests merged into `main` for the corrections C1 to C4 and the slices in
-`docs/FINAL_SLICES.md`, with the same columns as the Milestone 2 table. The rows for the F slices
-and the retraining round PRs are added in F8 from the merged PRs.
+`docs/FINAL_SLICES.md`, with the same columns as the Milestone 2 table. F12 adds the rows for F8's
+documentation PR and F9 to F12.
 
 | Slice | PR | Branch | Author | Approved by | Merged by | Merged | Main changes |
 |---|---|---|---|---|---|---|---|
 | C1-C4 Final-phase corrections | [#51](https://github.com/Piranchall/DGAlert/pull/51) | `feat/final-corrections` | Muhammad Hussain | Piranchal Mukesh | Piranchal Mukesh | 2026-11-30 | `docs/CHANGES_SINCE_PROPOSAL.md`, per-model feature version and threshold, committed retraining MLflow store, API texts and `/stats` |
+| F0 Final-phase setup | [#66](https://github.com/Piranchall/DGAlert/pull/66) | `chore/final-setup` | Piranchal Mukesh | Muhammad Hussain | Muhammad Hussain | 2026-11-30 | `docs/FINAL_SLICES.md`, `CLAUDE.md` pre-registration rule, issues F1 to F10, this table |
+| F1 Threshold tuning on validation | [#67](https://github.com/Piranchall/DGAlert/pull/67) | `feat/threshold-tuning` | Piranchal Mukesh | Muhammad Hussain | Muhammad Hussain | 2026-11-30 | `src/thresholds.py`, `target_fpr` threshold mode, ROC / PR curve points in the gate report |
+| F2 Hyphen-safe feature set | [#68](https://github.com/Piranchall/DGAlert/pull/68) | `feat/hyphen-safe-features` | Muhammad Hussain | Piranchal Mukesh | Piranchal Mukesh | 2026-11-30 | `scripts/explore_hyphen_options.py` (never reads the frozen set), feature set `v2`, `src/hyphens.py` |
+| F3 Robustness criterion and baseline round | [#69](https://github.com/Piranchall/DGAlert/pull/69) | `feat/robustness-gate` | Piranchal Mukesh | Muhammad Hussain | Muhammad Hussain | 2026-12-01 | `src/robustness.py`, criterion 7, the `robustness_baseline` round kind, `hyphen_evasion.py --url` |
+| F4 Bootstrap confidence intervals | [#70](https://github.com/Piranchall/DGAlert/pull/70) | `feat/bootstrap-ci` | Muhammad Hussain | Piranchal Mukesh | Piranchal Mukesh | 2026-12-01 | `src/bootstrap.py`, paired intervals in the gate report |
+| F5 Drift signals in `/stats` | [#71](https://github.com/Piranchall/DGAlert/pull/71) | `feat/drift-signals` | Piranchal Mukesh | Muhammad Hussain | Muhammad Hussain | 2026-12-01 | `src/drift.py`, PSI with hysteresis, per-model drift reference, `scripts/drift_demo.py` |
+| F6 Baseline and matsnu rounds (config) | [#72](https://github.com/Piranchall/DGAlert/pull/72) | `feat/rounds-hyphen-safe` | Muhammad Hussain | Piranchal Mukesh | Piranchal Mukesh | 2026-12-01 | `RETRAIN_FEATURE_VERSION = "v2"`, `RETRAIN_THRESHOLD_MODE = "target_fpr"` |
+| F6 Tests for any production model | [#74](https://github.com/Piranchall/DGAlert/pull/74) | `fix/tests-any-production-model` | Muhammad Hussain | Piranchal Mukesh | Piranchal Mukesh | 2026-12-01 | tests that hold for whatever model is in production; the skipped production-report test runs again |
+| F7 Rounds summary script | [#78](https://github.com/Piranchall/DGAlert/pull/78) | `feat/rounds-summary` | Muhammad Hussain | Piranchal Mukesh | Piranchal Mukesh | 2026-12-01 | `scripts/rounds_summary.py` |
+| F7 Remaining rounds and results | [#79](https://github.com/Piranchall/DGAlert/pull/79) | `feat/rounds-summary-results` | Muhammad Hussain | Piranchal Mukesh | Piranchal Mukesh | 2026-12-01 | `reports/retrain/summary.*`, results in README Project Focus |
+| F8 Hyphenated-benign false-alarm analysis | [#80](https://github.com/Piranchall/DGAlert/pull/80) | `feat/subgroup-fpr` | Piranchal Mukesh | Muhammad Hussain | Muhammad Hussain | 2026-12-01 | `scripts/subgroup_fpr.py`, `reports/final/subgroup_fpr.*` |
+
+**The retraining round PRs** ([#73](https://github.com/Piranchall/DGAlert/pull/73) robustness
+baseline, [#75](https://github.com/Piranchall/DGAlert/pull/75) round 1 matsnu,
+[#76](https://github.com/Piranchall/DGAlert/pull/76) round 2 nymaim and simda,
+[#77](https://github.com/Piranchall/DGAlert/pull/77) round 3 dyre and shiotob, all on 2026-12-01)
+were opened by the retrain workflow under Piranchall's token: automated, not hand-written. Each was
+reviewed, approved and merged by Muhammad Hussain, who also posted the live-service checks on each
+as a PR comment. Their reports are in `reports/retrain/` and their runs in `mlflow_kaizen/`.
 
 ## Reflections
 
@@ -135,3 +154,13 @@ I built the RUNBOOK and the reusable deploy workflow we use for rollbacks, then 
 
 #### Piranchal Mukesh
 I built the Milestone 2 baseline: the production model committed with a SHA-256 check, /stats and the API fixes, the Docker image, the three CI jobs that publish it to GHCR, and the Render deployment, which waits until the live /health reports the merged commit. The thing I’ll remember is that production should run the exact image CI tested, and that this has to be checked on every deploy, which is why each one is verified through git_sha. Our process needed the same checking. We thought main was protected when it wasn’t, and two PRs were merged without review before I set up the ruleset.
+
+### Final phase
+
+#### Muhammad Hussain
+
+*Placeholder: Muhammad Hussain writes this reflection.*
+
+#### Piranchal Mukesh
+
+*Placeholder: Piranchal Mukesh writes this reflection.*

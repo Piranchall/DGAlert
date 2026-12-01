@@ -1,13 +1,13 @@
 {
-  "path": "models/production/model_20261201_150226.joblib",
-  "version": "20261201_150226",
+  "path": "models/production/model_20261201_163259.joblib",
+  "version": "20261201_163259",
   "model_type": "hgb",
-  "sha256": "67f17b1eaeb7439ba040f2cf5c6c2d604f7273684f5005b79de8228d52dd34c3",
-  "mlflow_run_id": "c0c10212f5624349a731bebc284c636a",
+  "sha256": "5bd0d5f8c186ffbfad9aba486f61b06926a6e604bd8848f252fe224b673e04f4",
+  "mlflow_run_id": "802c9e90ee064fd2933707ad089be487",
   "sklearn_version": "1.9.1",
   "python_version": "3.13",
   "feature_version": "v2",
-  "threshold": 0.559,
+  "threshold": 0.58945,
   "threshold_mode": "target_fpr",
   "target_fpr": 0.1,
   "validation_fpr": 0.09997362173568979,
@@ -29,34 +29,36 @@
     "is_dict_word",
     "hyphen_count"
   ],
-  "round": 0,
-  "round_kind": "robustness_baseline",
+  "round": 1,
+  "round_kind": "phase_in",
   "drift_reference": {
     "source": "validation split, benign rows",
     "rows": 7582,
     "bins": 10,
     "histogram": [
-      0.62,
-      0.1054,
-      0.0594,
-      0.0516,
+      0.6038,
+      0.1052,
+      0.062,
+      0.0463,
+      0.0463,
+      0.0415,
       0.0404,
-      0.0397,
-      0.0344,
-      0.0219,
-      0.0135,
-      0.0138
+      0.0244,
+      0.0161,
+      0.014
     ],
     "flag_rate": 0.1,
     "feature_version": "v2",
-    "threshold": 0.559
+    "threshold": 0.58945
   },
-  "phased_in_families": [],
+  "phased_in_families": [
+    "matsnu"
+  ],
   "eval_frozen_sha256": "78f48f6b974375c31874e565a6705d0bf8250061589bdefe57663dae6fab0947",
   "gate_metrics": {
-    "seen_f1": 0.875389,
-    "false_positive_rate": 0.091621,
-    "overall_f1": 0.875206
+    "seen_f1": 0.871763,
+    "false_positive_rate": 0.092562,
+    "overall_f1": 0.878741
   },
-  "trained_at": "2026-12-01T15:02:26+00:00"
+  "trained_at": "2026-12-01T16:32:59+00:00"
 }

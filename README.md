@@ -9,6 +9,8 @@ decision with SHAP. MLOps course project (BS CS, IBA, Fall 2026):
 - **Milestone 1** (`v1.0-milestone1`): the model and the API.
 - **Milestone 2:** Docker, CI, deployment to Render, `/stats` monitoring, and a retraining loop with
   a promotion gate (KaizenML) for new malware families.
+- **Final phase:** hyphen-safe features, a tuned threshold, drift signals, and four retraining
+  rounds; the served model is `20261201_171838` (`v2`, threshold 0.621).
 
 Live service: **https://dgalert.onrender.com** (docs at `/docs`).
 
@@ -23,7 +25,7 @@ Live service: **https://dgalert.onrender.com** (docs at `/docs`).
 7. [API](#api)
 8. [Docker](#docker)
 9. [Deployment](#deployment)
-10. [Limitations](#limitations)
+10. [Known limitations and possible improvements](#known-limitations-and-possible-improvements)
 11. [Tests](#tests)
 12. [Citations](#citations)
 
@@ -34,51 +36,37 @@ retrained in rounds, and a retrained model replaces production only if a promoti
 The second focus is **explainability**: SHAP in `/explain` is how the main drift was found (matsnu).
 
 **Why it fits.** 14 of the 46 usable UMUDGA families are held out as "future" malware (no live DGA
-feed is freely available). The production model misses several: recall on `test_future` is 0.0494
+feed is freely available). The M1 model missed several: recall on `test_future` is 0.0494
 for `matsnu`, 0.2107 for `nymaim` and 0.4315 for `simda`, against 0.8853 on its training families
 (`test_seen`).
 
-**What is built:** a frozen evaluation set with a committed hash
-([Retraining data](#retraining-data-milestone-2)); a promotion gate (six criteria in Milestone 2,
-seven since hyphen robustness was added in the final phase) comparing the
-production model (champion) and the retrained one (challenger) on the same rows
-([Promotion gate](#promotion-gate-milestone-2)); a retraining loop in GitHub Actions that opens a
-reviewed PR on promotion ([Retraining loop](#retraining-loop-milestone-2)); and a feature-set
-ablation and threshold-free metrics ([Results](#results)).
+**What is built:**
+- a frozen evaluation set with a committed hash ([Retraining data](#retraining-data-milestone-2));
+- a promotion gate that scores the production model (champion) and the retrained one (challenger)
+  on the same rows: six criteria in Milestone 2, seven since hyphen robustness was added
+  ([Promotion gate](#promotion-gate-milestone-2));
+- a retraining loop in GitHub Actions that opens a reviewed PR for every real round
+  ([Retraining loop](#retraining-loop-milestone-2));
+- hyphen-safe features (`v2`), a threshold chosen on validation for a 0.10 false-positive rate, and
+  drift signals in `/stats`.
 
-**Round 1 (matsnu) ran on `main` (Actions run 45668715690). The gate rejected it:**
+**Milestone 2's round 1 (matsnu, 26 Nov, Actions run 45668715690) was rejected:** its
+false-positive rate rose from 0.1066 to 0.1235 (limit +0.005), because the model learned
+"hyphen + English words = DGA" ([`round_1_rejected.md`](reports/retrain/round_1_rejected.md),
+[Changes since the proposal](docs/CHANGES_SINCE_PROPOSAL.md)).
 
-| Measure (frozen eval set) | Champion (gb, M1) | Challenger (hgb + matsnu) | Gate result |
-|---|---|---|---|
-| matsnu recall | 0.0560 | 0.8727 | pass |
-| seen F1 | 0.8891 | 0.8850 | pass |
-| false-positive rate | 0.1066 | 0.1235 | **fail** (+0.0169; at most +0.005 allowed) |
-| sanity domains | 6/6 | 6/6 | pass |
+**Option A (final phase).** Every fix for hyphen evasion costs seen F1, so the M2 gate (seen F1 may
+drop by at most 0.01) would have rejected all of them. A seventh criterion (hyphen robustness) and a
+one-time **robustness baseline** round, allowed to lose up to 0.02 seen F1, were added and fixed
+before any real round. The baseline round paid **−0.0137 seen F1** (0.8891 → 0.8754). In return,
+the share of detected DGA domains still detected after inserting 1, 2 and 3 hyphens went from
+**0.0000 to 1.0000** at each k, and the false-positive rate fell from 0.1066 to 0.0916
+([`baseline_run46674015899.md`](reports/retrain/baseline_run46674015899.md)). Then batches 1 to 3
+were phased in, all promoted.
 
-matsnu recall here is on the frozen eval set's 589 matsnu rows (about 20% of the family), so it
-differs from the 0.0494 on all held-out matsnu rows in `test_future`.
-
-The report is committed unchanged as
-[`reports/retrain/round_1_rejected.json`](reports/retrain/round_1_rejected.json) and
-[`round_1_rejected.md`](reports/retrain/round_1_rejected.md). A separate analysis, retraining
-without the matsnu rows, explains the rise:
-
-- **The model change** (gb to HistGradientBoosting) adds +0.0031; **the matsnu rows** add +0.0138
-  (396 benign domains newly flagged).
-- **57.8% of those contain a hyphen,** against 9.4% of all benign domains (`anime-planet.com`,
-  `tiger-explorer.com`, `national-lottery.biz`). matsnu joins English words with a hyphen
-  (`accident-club.com`), and no earlier training DGA label had one, so real hyphenated sites now
-  look like DGA.
-- **The proposal's original rule** (strict F1 improvement plus sanity tests) would have promoted it:
-  frozen-set F1 rose from 0.8870 to 0.8952. This and every other deviation from the proposal is in
-  [Changes since the proposal](docs/CHANGES_SINCE_PROPOSAL.md).
-
-**Demo:** Actions → "Retrain" → Run workflow on `main` (*dry_run* unticked); the run summary shows
-the gate report. A promotion opens the PR "retrain: round <n> (automated)", whose merge deploys the
-new model.
-
-**Done in the final phase:** hyphen-safe features (`v2`), a threshold chosen on validation for a
-target false-positive rate, and drift signals in `/stats`; the rounds' results are below.
+**Demo:** Actions → "Retrain" → Run workflow on `main` (*kind* and *dry_run*); the run summary shows
+the gate report. For the drift signal, see [`GET /stats`](#get-stats): the served model has an
+out-of-sample drift reference since the baseline round.
 
 ### Final-phase rounds: results
 
@@ -115,6 +103,64 @@ from 1.0000 to 0.9021.
 
 After a new round merges, regenerate the summary with `python -m scripts.rounds_summary` (the
 round PRs do not do it).
+
+### What the rounds showed
+
+Every round passed its own gate. Read together, the reports show costs the gate cannot see.
+Numbers are from [`summary.json`](reports/retrain/summary.json), the round reports and
+[`reports/final/subgroup_fpr.json`](reports/final/subgroup_fpr.md) (descriptive, written after the
+rounds; not gate decisions).
+
+- **Cumulative drift.**
+  - Each round stayed within its limits: seen F1 fell by 0.0036, 0.0054 and 0.0011 per round, and
+    the false-positive rate rose by 0.0010, 0.0023 and 0.0021.
+  - Added up, seen F1 went from 0.8891 (M1) to 0.8653, and the false-positive rate rose again from
+    0.0916 (baseline) to 0.0970.
+  - The gate only compares with the current champion, so it cannot see the total.
+- **Class balance moves the threshold.**
+  - Phase-in rounds add only DGA rows, so training goes from 0.4989 DGA (baseline) to 0.5389
+    (round 3).
+  - The model's base value rises from −0.1766 to +0.4460 log-odds, and the threshold chosen for a
+    0.10 validation FPR rises with it, from 0.559 to 0.621.
+  - `wedding-muscle.com` (a real site) under each model, from `/explain`:
+
+    | Model | Threshold | P(dga) | Label | Base value | `hyphen_count` |
+    |---|---|---|---|---|---|
+    | baseline | 0.559 | 0.5309 | benign | −0.1766 | +0.0000 |
+    | round 1 (matsnu) | 0.58945 | 0.5656 | benign | −0.1448 | +0.1610 |
+    | round 2 (nymaim, simda) | 0.622 | 0.6327 | **dga** | +0.1927 | +0.2633 |
+    | round 3 (dyre, shiotob) | 0.621 | 0.6635 | **dga** | +0.4460 | +0.2713 |
+
+- **False alarms moved onto hyphenated sites.**
+  - On the frozen set's 1,803 hyphenated benign domains, M1 flagged 0.0%. The baseline flags 14.9%
+    and round 3 21.9%.
+  - On the other 17,341 benign domains, the rate fell from 11.8% (M1) to 8.4% (round 3).
+  - Hyphen robustness made a hyphen unable to look benign, so the cost falls on legitimate
+    hyphenated domains. The single overall false-positive criterion saw only the improvement.
+- **Control families.**
+  - The nine families never phased in went from 0.9957 to 0.9782 pooled recall, and banjori from
+    1.0000 to 0.9021.
+  - The matsnu round alone lowered banjori (0.9952 → 0.9486) and dyre (0.4653 → 0.4330).
+  - The gate has no check for families outside the batch.
+- **Mild forgetting.** In round 3, recall on the families phased in earlier (matsnu, nymaim, simda)
+  fell by 0.0079, from 0.6723 to 0.6644. That is within the 0.02 limit.
+- **Threshold tuning alone was not enough.**
+  - Reproduced: v1 features + matsnu, at a threshold of 0.5717 chosen for the target FPR. It
+    **passes all six Milestone 2 criteria** (FPR 0.0944, matsnu 0.7487), but still detects only
+    0.0080 / 0.0005 / 0.0000 after 1 / 2 / 3 hyphens.
+  - The same family, two outcomes:
+
+    | matsnu round | 26 Nov (rejected) | 1 Dec (promoted) |
+    |---|---|---|
+    | features, threshold | `v1`, 0.5 | `v2`, 0.58945 |
+    | false-positive rate | 0.1235 | 0.0926 |
+    | matsnu recall | 0.8727 | 0.6757 |
+    | seen F1 | 0.8850 | 0.8718 |
+    | still detected after 1 / 2 / 3 hyphens | not measured (≈0, see above) | 1.0 / 1.0 / 1.0 |
+
+What each of these costs would need, and the rebalance round planned against the class-balance
+drift, are in
+[Known limitations and possible improvements](#known-limitations-and-possible-improvements).
 
 ## Architecture
 
@@ -306,7 +352,10 @@ See [RUNBOOK.md](RUNBOOK.md): rollback and roll-forward with
 
 - **Gate summary of round 1** (rejected): the summary of run
   https://github.com/Piranchall/DGAlert/actions/runs/45668715690.
-- **A dry run** (needs write access; `models/production/` is not changed):
+- **The final-phase rounds:** their gate summaries are in
+  [`reports/retrain/`](reports/retrain/) (`baseline_*.md`, `round_*_run*.md`).
+- **A dry run** (needs write access; `models/production/` is not changed). Every batch is now phased
+  in, so its job log ends with "Every batch is phased in … nothing to retrain":
 
 ```powershell
 gh workflow run retrain.yml -f dry_run=true
@@ -747,7 +796,8 @@ contributions equals the model's log-odds (checked in the tests).
 
 ### matsnu: "hyphen + English words = benign"
 
-The response for `wedding-muscle.com`, a held-out matsnu domain:
+The M1 model's response (`20261105_062411`, Milestone 1) for `wedding-muscle.com`, a held-out
+matsnu domain. The served model's response is under [`POST /explain`](#post-explain).
 
 ```json
 {
@@ -811,12 +861,34 @@ costs about 0.011 seen F1 against A. Without matsnu, D equals B exactly: no trai
 a hyphen, so the constraint leaves `hyphen_count` unused. With matsnu, whose labels are 90%
 hyphenated, the hyphen becomes a DGA signal, which B cannot use.
 
-On `wedding-muscle.com` (a real hyphenated site), a v2 model trained on `train_fit` gives
-`hyphen_count` a contribution of exactly 0.0 in `/explain`; trained with the whole matsnu pool,
-+0.16 log-odds. Both leave it benign at their thresholds (P(dga) 0.531 < 0.559, 0.566 < 0.589).
-Since F6, retraining uses `RETRAIN_FEATURE_VERSION = "v2"` (with `RETRAIN_THRESHOLD_MODE =
-"target_fpr"`). The served model stays the M1 model (v1, threshold 0.5) until a round promotes a v2
-model.
+On `wedding-muscle.com` (a real hyphenated site), the baseline model gives `hyphen_count` a
+contribution of exactly 0.0 in `/explain`, and the matsnu round's model +0.16 log-odds. Both leave
+it benign (P(dga) 0.531 < 0.559, 0.566 < 0.589), but the later rounds label it dga (0.633 and
+0.664): see [What the rounds showed](#what-the-rounds-showed). Since F6, retraining uses
+`RETRAIN_FEATURE_VERSION = "v2"` with `RETRAIN_THRESHOLD_MODE = "target_fpr"`, and the served model
+is the round 3 model (`v2`, threshold 0.621).
+
+**Hyphen evasion, measured.** One hyphen hid a DGA domain from the M1 model.
+- **The measurement:** `scripts/hyphen_evasion.py` takes 2000 of the 17,023 `test_seen` DGA domains
+  gb flags (seed 42) and inserts 1, 2 or 3 hyphens at random interior positions (the gate's
+  criterion 7 rule). The share still flagged is **0.0000** for each, with none skipped.
+- **The demo domain:** P(dga) drops from 0.996 to 0.0067 (`moiqidfvjjhjmndqp.in` →
+  `moi-qidfvjjhjmndqp.in`, `hyphen_count` −7.50 log-odds). The same happens with the hyphen in the
+  middle, as measured in Milestone 2.
+- **Why:** **0 of the 76771 training DGA rows** have a hyphen, and round 1 showed that retraining on
+  matsnu alone does not fix it.
+- **Now:** feature set `v2` (above) removes the evasion. The served model uses v2 since the baseline
+  round and still detects 1.0000 after 1, 2 and 3 hyphens. The cost moved to hyphenated benign
+  domains ([what the rounds showed](#what-the-rounds-showed)).
+
+```powershell
+venv\Scripts\python -m scripts.hyphen_evasion                                         # local model, needs data/processed/
+venv\Scripts\python -m scripts.hyphen_evasion --url https://dgalert.onrender.com      # live service, small sample
+```
+
+The live mode samples `--n` (default 50) DGA domains of the training families from the committed
+sample and sends at most 4 × n requests (the originals, then the detected ones with 1, 2 and 3
+hyphens): 200 by default, so the free instance and the `/stats` counters are not flooded.
 
 **False alarms on hyphenated benign domains** are measured after the rounds, for M1 and every
 promoted model, by:
@@ -886,7 +958,7 @@ Valid domains the model cannot judge still get a prediction, with `"in_scope": f
   training data does not cover.
 
 ```json
-{"domain": "abcxyzqwrtplk.blogspot.com", "label": "benign", "probability": 0.0451, "model_version": "20261105_062411", "in_scope": false, "warning": "'abcxyzqwrtplk.blogspot.com' is under the private suffix 'blogspot.com' (a hosting or dynamic-DNS provider); the model only sees the label 'blogspot', so the prediction says nothing about 'abcxyzqwrtplk'."}
+{"domain": "abcxyzqwrtplk.blogspot.com", "label": "benign", "probability": 0.0432, "model_version": "20261201_171838", "in_scope": false, "warning": "'abcxyzqwrtplk.blogspot.com' is under the private suffix 'blogspot.com' (a hosting or dynamic-DNS provider); the model only sees the label 'blogspot', so the prediction says nothing about 'abcxyzqwrtplk'."}
 ```
 
 ### `POST /predict`
@@ -896,15 +968,17 @@ curl -X POST http://127.0.0.1:8000/predict -H "Content-Type: application/json" -
 ```
 
 ```json
-{"domain": "moiqidfvjjhjmndqp.in", "label": "dga", "probability": 0.996, "model_version": "20261105_062411", "in_scope": true, "warning": null}
+{"domain": "moiqidfvjjhjmndqp.in", "label": "dga", "probability": 0.9999, "model_version": "20261201_171838", "in_scope": true, "warning": null}
 ```
 
 ```json
-{"domain": "teco.com.tw", "label": "benign", "probability": 0.0021, "model_version": "20261105_062411", "in_scope": true, "warning": null}
+{"domain": "teco.com.tw", "label": "benign", "probability": 0.0001, "model_version": "20261201_171838", "in_scope": true, "warning": null}
 ```
 
 Both domains are from `test_seen` (`ranbyus_v2` and Tranco), never trained on. `probability` is
-P(dga) to 4 decimals; `label` is `dga` at 0.5 or above.
+P(dga) to 4 decimals; `label` is `dga` at the served model's threshold or above (0.621 for
+`20261201_171838`; `/health` shows it). The examples on this page were captured from a local
+container of `main` at `ae9fe7f`.
 
 Invalid input, HTTP 422. For `-bad.com`:
 
@@ -928,10 +1002,54 @@ contributions, and `output_units`: `log_odds` for gb, hgb and logreg, `probabili
 curl -X POST http://127.0.0.1:8000/explain -H "Content-Type: application/json" -d '{"domain": "wedding-muscle.com"}'
 ```
 
+The served model (`20261201_171838`) labels it `dga`: P(dga) 0.6635 against a threshold of 0.621,
+and `hyphen_count` now pushes toward `dga` (+0.27), where M1's pushed −3.43 toward `benign`
+([why](#what-the-rounds-showed)):
+
+```json
+{
+  "domain": "wedding-muscle.com",
+  "label": "dga",
+  "probability": 0.6635,
+  "model_version": "20261201_171838",
+  "in_scope": true,
+  "warning": null,
+  "base_value": 0.44601131363208674,
+  "top_contributing_features": [
+    {
+      "feature": "trigram_mean_logfreq",
+      "value": -3.6957267066943587,
+      "contribution": -0.9172130658664289
+    },
+    {
+      "feature": "length",
+      "value": 13.0,
+      "contribution": 0.8018998401093504
+    },
+    {
+      "feature": "digit_ratio",
+      "value": 0.0,
+      "contribution": 0.3138609227383167
+    },
+    {
+      "feature": "hyphen_count",
+      "value": 1.0,
+      "contribution": 0.27125453874840877
+    },
+    {
+      "feature": "digit_letter_transitions",
+      "value": 0.0,
+      "contribution": -0.12930153940391764
+    }
+  ],
+  "output_units": "log_odds"
+}
+```
+
 ### `GET /health`
 
 ```json
-{"status": "healthy", "model_loaded": true, "explainer_loaded": true, "git_sha": "67fc13b", "model_version": "20261105_062411", "feature_version": "v1", "threshold": 0.5}
+{"status": "healthy", "model_loaded": true, "explainer_loaded": true, "git_sha": "ae9fe7f", "model_version": "20261201_171838", "feature_version": "v2", "threshold": 0.621}
 ```
 
 `git_sha` is the commit the image was built from (build arg `GIT_SHA`), or `"unknown"` when it was
@@ -949,24 +1067,101 @@ when P(dga) >= `threshold`.
 ### `GET /stats`
 
 Monitoring counters since the service started. It always returns 200; `model_version` is `null`
-when there is no model.
+when there is no model. Captured after `/health`, three `/predict`, one invalid request and one
+`/explain` on a fresh container:
 
 ```json
 {
-  "model_version": "20261105_062411",
-  "started_at": "2026-11-25T09:00:00.000+00:00",
-  "uptime_seconds": 123.456,
+  "model_version": "20261201_171838",
+  "started_at": "2026-12-01T18:48:31.995+00:00",
+  "uptime_seconds": 10.887,
   "requests": {
-    "total": 6,
-    "by_status_class": {"2xx": 5, "4xx": 1},
-    "avg_latency_ms": 7.512,
+    "total": 7,
+    "by_status_class": {
+      "2xx": 6,
+      "4xx": 1
+    },
+    "avg_latency_ms": 59.395,
     "by_endpoint": {
-      "GET /health": {"count": 2, "by_status_class": {"2xx": 2}, "avg_latency_ms": 0.811},
-      "POST /predict": {"count": 4, "by_status_class": {"2xx": 3, "4xx": 1}, "avg_latency_ms": 10.863}
+      "GET /health": {
+        "count": 2,
+        "by_status_class": {
+          "2xx": 2
+        },
+        "avg_latency_ms": 8.391
+      },
+      "POST /explain": {
+        "count": 1,
+        "by_status_class": {
+          "2xx": 1
+        },
+        "avg_latency_ms": 123.091
+      },
+      "POST /predict": {
+        "count": 4,
+        "by_status_class": {
+          "2xx": 3,
+          "4xx": 1
+        },
+        "avg_latency_ms": 68.973
+      }
     }
   },
-  "predictions": {"count": 3, "by_endpoint": {"POST /predict": 3, "POST /explain": 0}, "by_label": {"benign": 2, "dga": 1}, "mean_probability_dga": 0.3349, "out_of_scope": 1},
-  "drift": {"window": 500, "count": 2, "flag_rate": 0.5, "histogram": [0.5, 0, 0, 0, 0, 0, 0, 0, 0, 0.5], "psi": null, "alert": false, "min_predictions": 200, "psi_alert": 0.2, "psi_clear": 0.1, "reference": null}
+  "predictions": {
+    "count": 4,
+    "by_endpoint": {
+      "POST /predict": 3,
+      "POST /explain": 1
+    },
+    "by_label": {
+      "benign": 2,
+      "dga": 2
+    },
+    "mean_probability_dga": 0.4267,
+    "out_of_scope": 1
+  },
+  "drift": {
+    "window": 500,
+    "count": 3,
+    "flag_rate": 0.6667,
+    "histogram": [
+      0.3333,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.3333,
+      0.0,
+      0.0,
+      0.3333
+    ],
+    "psi": 4.14,
+    "alert": false,
+    "min_predictions": 200,
+    "psi_alert": 0.2,
+    "psi_clear": 0.1,
+    "reference": {
+      "source": "validation split, benign rows",
+      "rows": 7582,
+      "bins": 10,
+      "histogram": [
+        0.5605,
+        0.1233,
+        0.0678,
+        0.0456,
+        0.0512,
+        0.0433,
+        0.0451,
+        0.0315,
+        0.0171,
+        0.0145
+      ],
+      "flag_rate": 0.0998,
+      "feature_version": "v2",
+      "threshold": 0.621
+    }
+  }
 }
 ```
 
@@ -1000,9 +1195,9 @@ when there is no model.
     alert.
   - `src.retrain` computes it for every challenger. Retrained models are trained on `train_fit`,
     which excludes validation.
-  - **The served M1 model has no reference** (`reference: null`, the alert never fires). It was
-    trained on all of `train`, validation included. A retrained model promoted by a round (F6 on)
-    brings an out-of-sample one.
+  - **The M1 model had no reference** (`reference: null`, the alert never fired): it was trained
+    on all of `train`, validation included. Every retrained model brings an out-of-sample one; the
+    served model's (`20261201_171838`) is from 7,582 validation benign rows, flag rate 0.0998.
   - `python -m src.drift_reference --pointer <file>` adds one to a pointer, with that warning; it
     is meant for testing the mechanics on a copy.
 - **What it means and does not mean:** live traffic is unlabeled. Drift is a change in the inputs
@@ -1024,8 +1219,8 @@ venv\Scripts\python -m scripts.drift_demo --url http://127.0.0.1:8000
 ```
 
 It sends 500 requests and fills the window on purpose: **run it against the live service only for
-the presentation.** Against the served M1 model it shows the window filling but never alerts (no
-reference).
+the presentation.** The served model has a reference, so the demo's DGA-heavy batch switches the
+alert on.
 
 In a local Docker run with a temporary pointer copy that has an (in-sample, mechanics-only)
 reference, the alert switched on:
@@ -1042,7 +1237,7 @@ at 287, 288 and 289 predictions).
 Each request also logs one JSON line to stdout (`dgalert.access`), never the request body:
 
 ```json
-{"timestamp": "2026-11-25T09:00:01.234+00:00", "method": "POST", "path": "/predict", "status": 200, "latency_ms": 9.81, "label": "dga", "probability": 0.996}
+{"timestamp": "2026-12-01T18:48:38.645+00:00", "method": "POST", "path": "/predict", "status": 200, "latency_ms": 198.528, "label": "dga", "probability": 0.9999}
 ```
 
 ## Docker
@@ -1081,43 +1276,87 @@ The live calls are in [Quick start, step 5](#5-deployment).
 - **Cold starts:** a free instance sleeps after about 15 idle minutes; the next request can wait up
   to about a minute, and `/stats` restarts from zero.
 
-## Limitations
+## Known limitations and possible improvements
 
-- **Purely lexical features:** no DNS, WHOIS or traffic, so word-based DGAs look like real names.
-  The training family `suppobox` is partly missed in `test_seen` (`suppobox_1` 0.697, `suppobox_2`
-  0.2228, `suppobox_3` 0.9777); held-out word-based families do worse in `test_future` (`matsnu`
-  0.0494, `nymaim` 0.2107).
-- **Out of scope:** dynamic-DNS families (`corebot`, `symmi`, `kraken_v1`, `kraken_v2`), and punycode,
-  which was excluded from training (1447 `xn--` domains; accepted with a scope warning).
-- **The benign set leans toward lower ranks:** 90% of benign rows come from below the top 100,000,
-  where names look more random. This lowers precision but is closer to what a resolver sees.
-- **One hyphen hides a DGA domain from the M1 model.** `scripts/hyphen_evasion.py` takes 2000 of the
-  17,023 `test_seen` DGA domains gb flags (seed 42) and inserts 1, 2 or 3 hyphens at random
-  interior positions (the gate's criterion 7 rule): the share still flagged is **0.0000** for each
-  (none skipped). The demo domain drops from P(dga) 0.996 to 0.0067 (`moiqidfvjjhjmndqp.in` →
-  `moi-qidfvjjhjmndqp.in`, `hyphen_count` −7.50 log-odds; the same with the hyphen in the middle,
-  as measured in Milestone 2). **0 of the 76771 training DGA rows** have a hyphen, and round 1
-  showed retraining on matsnu alone does not fix it.
-  Feature set `v2` removes it ([hyphen-safe features](#hyphen-safe-features-v2-final-phase)).
-  Retraining uses v2 since F6; the served model uses it once a round promotes a v2 model.
+Each item says what is missing, why it matters, and what the fix would be. None of the fixes was
+run in this project unless it says so.
 
-  ```powershell
-  venv\Scripts\python -m scripts.hyphen_evasion                                         # local model, needs data/processed/
-  venv\Scripts\python -m scripts.hyphen_evasion --url https://dgalert.onrender.com      # live service, small sample
-  ```
+- **Lexical features only.**
+  - *Missing:* DNS, WHOIS and traffic signals; the model sees only the second-level label.
+  - *Why it matters:* word-based DGAs look like real names. The training family `suppobox_2` is
+    caught at 0.2228 in `test_seen`, and M1 caught 0.0494 of `matsnu` in `test_future`.
+  - *Fix:* add resolution features (NXDOMAIN rate, domain age), with a data source the project does
+    not have.
+- **Dynamic-DNS families are out of scope.**
+  - *Missing:* `corebot`, `symmi`, `kraken_v1` and `kraken_v2` put the generated string in a
+    subdomain (`x.ddns.net`), which a second-level-label model never sees.
+  - *Why it matters:* they are not detected at all.
+  - *Fix:* score the label below known dynamic-DNS suffixes, as a new feature version with its own
+    round.
+- **Private suffixes and punycode are only flagged.**
+  - *Missing:* for `x.blogspot.com` the model scores `blogspot`, and `xn--` labels were excluded from
+    training (1447 domains); both return `in_scope: false` with a warning.
+  - *Why it matters:* the prediction says nothing about the part of the name that varies.
+  - *Fix:* score the label below a private suffix and decode punycode, as a new feature version,
+    retrained and gated like any other.
+- **Tranco label noise.**
+  - *Missing:* Tranco ranks popularity, not safety, and 90% of benign rows come from below the top
+    100,000, where names look more random.
+  - *Why it matters:* some "benign" rows are machine-generated-looking and may be malicious
+    (`zpsczg.cn`, flagged in round 1), so part of the false-positive rate (M1 0.1066, served model
+    0.0970) may be label noise; how much is not measured.
+  - *Fix:* filter or cross-check the tail against a blocklist, and measure how the rate changes.
+- **The choice of `TARGET_FPR`.**
+  - *Missing:* 0.10 was declared before the rounds, just below M1's 0.1066, not derived from the
+    cost of a false alarm.
+  - *Why it matters:* false alarms dominate when DGA is rare. With 1% DGA, M1 finds about 89 of 100
+    DGA domains but flags about 1,055 of 9,900 benign ones, so only about 7.7% of alerts are real
+    (88.53 / (88.53 + 1055.34)).
+  - *Fix:* set the target from the alert cost and the expected DGA share, and report precision at
+    that share, as its own pre-registered change.
+- **Single-seed results.**
+  - *Missing:* every model, round and exploration used seed 42. The bootstrap intervals cover only
+    the frozen-set sampling, not training randomness or the threshold choice.
+  - *Why it matters:* differences of about 0.005 between rounds may not hold under another seed.
+  - *Fix:* rerun the rounds' training with several seeds and report the spread.
+- **The 30 Nov disclosure.**
+  - *Missing:* a design choice made without the frozen eval set. Option A and `TARGET_FPR` were
+    chosen after an exploratory analysis that scored options on it, and it is reserved for
+    promotion decisions.
+  - *Why it matters:* the set the gate decides on had already informed the design.
+  - *Fix, partly done:* the feature choice was made again on validation and half the matsnu pool
+    (F2), and every setting was fixed in merged PRs before the real rounds
+    ([Promotion gate](#promotion-gate-milestone-2)). Fully, it would need a fresh held-out set for
+    later decisions.
+- **No check for control families.**
+  - *Missing:* the gate measures only the families of the current batch and those phased in
+    earlier.
+  - *Why it matters:* the nine families never phased in went from 0.9957 to 0.9782 pooled recall,
+    and banjori from 1.0000 to 0.9021, without any criterion noticing.
+  - *Fix:* a per-family criterion, e.g. no control family drops by more than 0.02 against the
+    champion.
+- **No floor against M1 and no total drift budget.**
+  - *Missing:* every criterion compares the challenger with the current champion only.
+  - *Why it matters:* each round passed its limits, yet seen F1 went from 0.8891 (M1) to 0.8653 and
+    the false-positive rate rose from 0.0916 to 0.0970 after the baseline
+    ([What the rounds showed](#what-the-rounds-showed)).
+  - *Fix:* also compare each challenger with M1 (for example, seen F1 at least M1's − 0.02), or
+    give the rounds a total budget.
+- **The class balance drifts: a rebalance round.**
+  - *Missing:* phase-in rounds add only DGA rows, so training went from 0.4989 to 0.5389 DGA. The
+    base value rose from −0.1766 to +0.4460, and the threshold from 0.559 to 0.621. Nothing in the
+    gate watches hyphenated benign domains, whose false-positive rate went from 14.9% (baseline) to
+    21.9% (round 3).
+  - *Why it matters:* robustness moved false alarms onto legitimate hyphenated sites
+    (`wedding-muscle.com` became `dga` in round 2), and the overall false-positive criterion saw
+    only an improvement.
+  - *Fix:*
+    - **a pre-registered `rebalance` round kind** that retrains with balanced class weights; its
+      main criterion: the hyphenated-benign FPR falls by at least 0.02;
+    - **criterion 8, for every round:** the hyphenated-benign FPR may rise by at most 0.005.
 
-  The live mode samples `--n` (default 50) DGA domains of the training families from the committed
-  sample and sends at most 4 × n requests (the originals, then the detected ones with 1, 2 and 3
-  hyphens): 200 by default, so the free instance and the `/stats` counters are not flooded.
-- **False alarms dominate when DGA is rare.** gb's false-positive rate is **0.1066** (1 − benign
-  recall 0.8934). In 10,000 domains with 1% DGA, gb finds about 89 of the 100 (`recall_seen`
-  0.8853) but flags about 1,055 of the 9,900 benign ones: only about 7.7% of alerts are real
-  (88.53 / (88.53 + 1055.34) = 0.0774). Retraining can choose the threshold on validation for a
-  target false-positive rate ([retraining loop](#retraining-loop-milestone-2)); retraining does so
-  since F6, and the served model uses such a threshold once a round promotes one.
-- **Tranco label noise:** Tranco ranks popularity, not safety, so its long tail includes
-  machine-generated-looking names that may be malicious (e.g. `zpsczg.cn`, flagged in round 1). Part
-  of the 0.1066 may be label noise; how much is not measured.
+    Planned as F9 to F11 in `docs/FINAL_SLICES.md`; until they merge, this stays a possible
+    improvement.
 
 ## Tests
 

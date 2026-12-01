@@ -11,9 +11,11 @@ from pathlib import Path
 import pytest
 
 from src import config
+from src.kaizen_store import prepare_copy
 from src.m1_snapshot import SnapshotChangedError, main, prepare_m1_snapshot, verify_snapshot
 from src.model_loader import file_sha256
 from src.report import build_production_report, build_reports
+from src.retrain import KAIZEN_STORE_LABEL
 
 M1_RUN_IDS = {
     "logreg": "da37618448e64d4e8a8d72405ee86ffb",
@@ -140,18 +142,21 @@ def test_production_report_describes_the_production_model() -> None:
 
 
 def test_production_report_matches_committed(snapshot_uri: str, tmp_path: Path) -> None:
-    """Rebuilt from the M1 snapshot, while production is the M1 model.
+    """Rebuilt from MLflow, whatever model production names (never skipped).
 
-    A model promoted by the retraining loop has its MLflow run in the retrain workflow's artifact,
-    not in the repo, so its report cannot be rebuilt here (the test above still checks it).
+    The M1 model's run is in the M1 snapshot. A model promoted by a retraining round has its run in
+    the committed retraining store mlflow_kaizen/ (since C3), read here through a relocated copy
+    under the same "kaizen_store" label the round used.
     """
-    if production_pointer()["mlflow_run_id"] != M1_RUN_IDS["gb"]:
-        pytest.skip("production is a retrained model: its MLflow run is in a workflow artifact")
     absent_local = config.sqlite_uri(tmp_path / "no_local_store" / "mlflow.db")
-    stores = [("local", absent_local), ("m1_snapshot", snapshot_uri)]
+    if production_pointer()["mlflow_run_id"] == M1_RUN_IDS["gb"]:
+        label, uri = "m1_snapshot", snapshot_uri
+    else:
+        label, uri = KAIZEN_STORE_LABEL, prepare_copy(tmp_path / "kaizen", config.KAIZEN_STORE_DIR)
+    stores = [("local", absent_local), (label, uri)]
 
     report = build_production_report(config.PRODUCTION_MODEL_POINTER, stores)
 
     assert report == committed_report(config.PRODUCTION_REPORT_PATH)
-    assert report["mlflow_store"] == "m1_snapshot"
-    assert report["mlflow_run_id"] == M1_RUN_IDS["gb"]
+    assert report["mlflow_store"] == label
+    assert report["mlflow_run_id"] == production_pointer()["mlflow_run_id"]

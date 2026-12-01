@@ -1,19 +1,21 @@
 {
-  "path": "models/production/model_20261105_062411.joblib",
-  "version": "20261105_062411",
-  "model_type": "gb",
-  "sha256": "140989615550baed7e883885e0bfe3fd3b855b79e11bc70ff2d9f3d9f3a11b47",
-  "mlflow_run_id": "9c15d284722c46fc9355f98e134b44d1",
+  "path": "models/production/model_20261201_150226.joblib",
+  "version": "20261201_150226",
+  "model_type": "hgb",
+  "sha256": "67f17b1eaeb7439ba040f2cf5c6c2d604f7273684f5005b79de8228d52dd34c3",
+  "mlflow_run_id": "c0c10212f5624349a731bebc284c636a",
   "sklearn_version": "1.9.1",
   "python_version": "3.13",
-  "feature_version": "v1",
-  "threshold": 0.5,
+  "feature_version": "v2",
+  "threshold": 0.559,
+  "threshold_mode": "target_fpr",
+  "target_fpr": 0.1,
+  "validation_fpr": 0.09997362173568979,
   "wordlist_sha256": "5fa730397e7956a2c9cc6698feb925531874b6aed63f5bf437de072be246b6f0",
   "feature_names": [
     "length",
     "digit_ratio",
     "vowel_ratio",
-    "hyphen_count",
     "entropy",
     "unique_char_ratio",
     "longest_consonant_run",
@@ -24,11 +26,37 @@
     "dict_coverage",
     "dict_word_count",
     "longest_dict_word_ratio",
-    "is_dict_word"
+    "is_dict_word",
+    "hyphen_count"
   ],
+  "round": 0,
+  "round_kind": "robustness_baseline",
+  "drift_reference": {
+    "source": "validation split, benign rows",
+    "rows": 7582,
+    "bins": 10,
+    "histogram": [
+      0.62,
+      0.1054,
+      0.0594,
+      0.0516,
+      0.0404,
+      0.0397,
+      0.0344,
+      0.0219,
+      0.0135,
+      0.0138
+    ],
+    "flag_rate": 0.1,
+    "feature_version": "v2",
+    "threshold": 0.559
+  },
   "phased_in_families": [],
-  "f1_seen": 0.8890920011490351,
-  "f1_future": 0.8584241701554055,
-  "recall_future": 0.7885087030025955,
-  "trained_at": "2026-11-05T06:24:12+00:00"
+  "eval_frozen_sha256": "78f48f6b974375c31874e565a6705d0bf8250061589bdefe57663dae6fab0947",
+  "gate_metrics": {
+    "seen_f1": 0.875389,
+    "false_positive_rate": 0.091621,
+    "overall_f1": 0.875206
+  },
+  "trained_at": "2026-12-01T15:02:26+00:00"
 }

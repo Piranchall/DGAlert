@@ -161,6 +161,23 @@ GATE_MAX_FPR_RISE: float = 0.005  # false-positive rate on the benign rows
 # all: without this criterion a collapse on a ~600-row earlier family would go unnoticed (it would
 # move F1 over all ~46.8k frozen rows only slightly, and that F1 is not gated).
 GATE_MAX_PRIOR_RECALL_DROP: float = 0.02
+# Criterion 7, every round (src.robustness, F3): from the frozen eval set's seen-family DGA rows a
+# model detects, a seeded sample of HYPHEN_ROBUSTNESS_SAMPLE labels; after inserting k hyphens
+# (src.hyphens) at least HYPHEN_ROBUSTNESS_MIN must still be detected, for every k. Seen F1 cannot
+# measure this: no frozen-set DGA label has a hyphen, so an evadable model loses nothing on it.
+HYPHEN_ROBUSTNESS_SAMPLE: int = 2000
+HYPHEN_ROBUSTNESS_MIN: float = 0.90
+HYPHEN_ROBUSTNESS_KS: tuple[int, ...] = (1, 2, 3)
+# Round kinds (src.retrain --kind). "robustness_baseline": no new families and the batch does not
+# advance; it replaces the new-family-recall criterion with "the champion fails criterion 7 and the
+# challenger passes it" and allows a seen-F1 drop of up to ROBUSTNESS_BASELINE_MAX_SEEN_F1_DROP.
+# The gate refuses it when the champion already passes criterion 7, so the larger tolerance can
+# only buy robustness, once.
+ROUND_KINDS: tuple[str, ...] = ("phase_in", "robustness_baseline")
+ROBUSTNESS_BASELINE_MAX_SEEN_F1_DROP: float = 0.02
+# scripts/hyphen_evasion.py --url: labels per k sent to a live service (3 x 50 = 150 requests), so
+# the free Render instance and the /stats drift window are not flooded.
+LIVE_EVASION_SAMPLE: int = 50
 
 # ---------------------------------------------------------------------------
 # Retraining loop (src/retrain.py)

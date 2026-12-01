@@ -39,7 +39,8 @@ for `matsnu`, 0.2107 for `nymaim` and 0.4315 for `simda`, against 0.8853 on its 
 (`test_seen`).
 
 **What is built:** a frozen evaluation set with a committed hash
-([Retraining data](#retraining-data-milestone-2)); a six-criterion promotion gate comparing the
+([Retraining data](#retraining-data-milestone-2)); a promotion gate (six criteria in Milestone 2,
+seven since hyphen robustness was added in the final phase) comparing the
 production model (champion) and the retrained one (challenger) on the same rows
 ([Promotion gate](#promotion-gate-milestone-2)); a retraining loop in GitHub Actions that opens a
 reviewed PR on promotion ([Retraining loop](#retraining-loop-milestone-2)); and a feature-set
@@ -117,7 +118,7 @@ flowchart LR
     G --> R
     subgraph RT["GitHub Actions: retrain.yml (manual; weekly dry run)"]
         PD["prepare_data +<br/>prepare_retrain"] --> RR["src/retrain.py<br/>next batch, fit hgb"]
-        RR --> GT{"src/gate.py<br/>6 criteria on the<br/>frozen eval set"}
+        RR --> GT{"src/gate.py<br/>7 criteria on the<br/>frozen eval set"}
     end
     GT -- "promote" --> RPR["PR: retrain: round &lt;n&gt;<br/>(reviewed by the other member)"]
     GT -- "reject" --> REP["gate report +<br/>MLflow artifact"]
@@ -375,7 +376,7 @@ trained on.
 ### Promotion gate (Milestone 2)
 
 `src/gate.py` scores the champion and the challenger on the same frozen rows; it never compares
-stored numbers. The challenger is promoted only if all six criteria hold (thresholds in
+stored numbers. The challenger is promoted only if all seven criteria hold (thresholds in
 `src/config.py`, boundaries inclusive):
 
 | # | Criterion | Measured on | Rule |
@@ -386,9 +387,48 @@ stored numbers. The challenger is promoted only if all six criteria hold (thresh
 | 4 | false-positive rate | benign rows flagged as dga | rises by at most 0.005 |
 | 5 | earlier-family recall | DGA rows of families phased in during earlier rounds, pooled | drops by at most 0.02; passes when there are none (round 1) |
 | 6 | sanity domains | `config.SANITY_DOMAINS` (the same list as the sanity tests) | all classified correctly |
+| 7 | hyphen robustness | a seeded sample of 2,000 seen-family DGA rows the challenger detects | at least 0.90 still detected after inserting 1, 2 and 3 hyphens, each |
 
 - **Criterion 5 was added beyond the plan's five:** earlier families are not among the seen-F1
   rows, so losing a ~600-row family would otherwise barely show.
+- **Criterion 7 (final phase, every round)** uses `src/robustness.py` and the insertion rule of
+  `src/hyphens.py`: k hyphens at random interior positions, never first, last or next to another
+  hyphen. Labels with no room for k hyphens are left out of the count and reported as skipped. The
+  champion is measured the same way on its own detected rows and reported alongside.
+  - **Why seen F1 cannot measure it:** no DGA label in the frozen eval set has a hyphen, so a model
+    that one hyphen defeats loses nothing on F1. Round 1's challenger had seen F1 0.8850, but after
+    1 / 2 / 3 hyphens it still detected only 0.0085 / 0.0005 / 0.0000 (the M1 champion 0.0000 each).
+  - **Re-scoring round 1** (dry run, fixed threshold) gives the same REJECT, now on
+    `false_positive_rate` and `hyphen_robustness`; the other criteria and values are unchanged.
+
+**Round kinds** (`--kind`, the workflow's `kind` input):
+
+- **`phase_in`** (default): adds the next batch; the seven criteria above.
+- **`robustness_baseline`**: adds no families and does not advance the batch (trained on `train_fit`
+  plus the families already phased in).
+  - Criterion 2 becomes "the champion fails criterion 7 and the challenger passes it".
+  - Criterion 3 allows a seen-F1 drop of up to 0.02 (`ROBUSTNESS_BASELINE_MAX_SEEN_F1_DROP`).
+  - The others are unchanged.
+  - **Allowed once:** it is refused before training, with the reason in the Actions job summary,
+    when the champion already passes criterion 7, so the larger tolerance can only buy robustness.
+  - **Why it exists (Option A):** every fix for hyphen evasion costs about 0.012 to 0.017 seen F1
+    at a matched false-positive rate, so the 0.01 limit alone would reject all of them.
+
+**Naming:**
+- Phase-in rounds keep their batch number: round 1 is always matsnu, and each try is an attempt.
+  `round_1_rejected.json` is round 1's first attempt (26 Nov); later ones are
+  `round_1_run<id>.json`.
+- The baseline round has no number: `baseline_<attempt>.json`, MLflow run `baseline`, branch
+  `retrain/baseline-<attempt>`.
+- `latest.json`'s `round` counts the phase-in batches done (a baseline promotion leaves it
+  unchanged), and `round_kind` records which kind produced the model.
+
+**Disclosure:** Option A and `TARGET_FPR = 0.10` were chosen after an exploratory analysis on 30 Nov
+that scored options on the frozen eval set, single seed. That set is reserved for promotion
+decisions, so the feature choice was made again on the validation split and half of the matsnu pool
+([v2](#hyphen-safe-features-v2-final-phase)). The gate criteria, `TARGET_FPR`, the feature
+definitions and the retraining configuration are fixed in merged PRs before the real rounds that
+use them, and nothing is changed in response to a real round's result.
 - **The decision JSON** lists every failed criterion with its values, delta and threshold, plus both
   models' metrics. ROC-AUC and PR-AUC are reported too, but **not gated**
   ([threshold-free metrics](#threshold-free-metrics)).
@@ -462,13 +502,16 @@ A real round writes its run back into the store only in GitHub Actions or with
 retrained production model's run there.
 
 **In GitHub Actions** (`.github/workflows/retrain.yml`):
-- **Real rounds are manual** (on `main`, *dry_run* unticked), and **every real round opens a PR**
-  from `retrain/round-<n>-<attempt>` with `RETRAIN_PR_TOKEN` (the default `GITHUB_TOKEN` would not
+- **Real rounds are manual** (on `main`, *dry_run* unticked, *kind* `phase_in` or
+  `robustness_baseline`), and **every real round opens a PR** from `retrain/round-<n>-<attempt>`
+  (`retrain/baseline-<attempt>`) with `RETRAIN_PR_TOKEN` (the default `GITHUB_TOKEN` would not
   trigger CI); review goes to the other member.
-  - **Promoted:** "retrain: round <n> (automated)" with the model, `latest.json`, the reports and the
-    store.
+  - **Promoted:** "retrain: round <n> (automated)" ("retrain: robustness baseline (automated)")
+    with the model, `latest.json`, the reports and the store.
   - **Rejected:** "retrain: round <n> rejected (automated)", a record of the round report and the
     store only; `models/production/` is untouched.
+  - **Refused** (a baseline round while the champion is already robust): the job fails with the
+    reason in its summary; no report, no PR.
   - The bot never commits anything under `.github/`.
 - **The weekly run** (Mondays 03:00 UTC) is always a dry run and never changes the store.
 - **Every run** uploads its working store and round report as an artifact (90 days), and does
@@ -581,7 +624,7 @@ and **regenerated locally, not in CI**: it needs `data/processed/` and the M1 mo
 must first equal `m1_results.json`, and its SHA-256 is recorded.
 
 **In the gate,** ROC-AUC and PR-AUC are reported, not gated. Round 1, recomputed with a dry run (its
-six criteria match the unchanged `round_1_rejected.json`):
+six Milestone 2 criteria match the unchanged `round_1_rejected.json`):
 
 | Rows (frozen eval set) | Champion ROC-AUC | Challenger ROC-AUC | Champion PR-AUC | Challenger PR-AUC |
 |---|---|---|---|---|
@@ -878,13 +921,24 @@ The live calls are in [Quick start, step 5](#5-deployment).
   which was excluded from training (1447 `xn--` domains; accepted with a scope warning).
 - **The benign set leans toward lower ranks:** 90% of benign rows come from below the top 100,000,
   where names look more random. This lowers precision but is closer to what a resolver sees.
-- **One hyphen hides a DGA domain.** `scripts/hyphen_evasion.py` inserts one hyphen into 2000
-  `test_seen` DGA domains (seed 42) that gb flags (`moiqidfvjjhjmndqp.in` → `moiqidfv-jjhjmndqp.in`):
-  the share still flagged is **0.0000**, and the demo domain drops from P(dga) 0.996 to 0.0067
-  (`hyphen_count` −7.50 log-odds). **0 of the 76771 training DGA rows** have a hyphen, and round 1
-  showed retraining on matsnu alone does not fix it. Run it with `python -m scripts.hyphen_evasion`.
+- **One hyphen hides a DGA domain from the M1 model.** `scripts/hyphen_evasion.py` takes 2000 of the
+  17,023 `test_seen` DGA domains gb flags (seed 42) and inserts 1, 2 or 3 hyphens at random
+  interior positions (the gate's criterion 7 rule): the share still flagged is **0.0000** for each
+  (none skipped). The demo domain drops from P(dga) 0.996 to 0.0067 (`moiqidfvjjhjmndqp.in` →
+  `moi-qidfvjjhjmndqp.in`, `hyphen_count` −7.50 log-odds; the same with the hyphen in the middle,
+  as measured in Milestone 2). **0 of the 76771 training DGA rows** have a hyphen, and round 1
+  showed retraining on matsnu alone does not fix it.
   Feature set `v2` removes it ([hyphen-safe features](#hyphen-safe-features-v2-final-phase)); the
   served model uses it from F6.
+
+  ```powershell
+  venv\Scripts\python -m scripts.hyphen_evasion                                         # local model, needs data/processed/
+  venv\Scripts\python -m scripts.hyphen_evasion --url https://dgalert.onrender.com      # live service, small sample
+  ```
+
+  The live mode samples `--n` (default 50) DGA domains of the training families from the committed
+  sample and sends at most 4 × n requests (the originals, then the detected ones with 1, 2 and 3
+  hyphens): 200 by default, so the free instance and the `/stats` counters are not flooded.
 - **False alarms dominate when DGA is rare.** gb's false-positive rate is **0.1066** (1 − benign
   recall 0.8934). In 10,000 domains with 1% DGA, gb finds about 89 of the 100 (`recall_seen`
   0.8853) but flags about 1,055 of the 9,900 benign ones: only about 7.7% of alerts are real
@@ -934,10 +988,10 @@ On pushes to `main` and `v*` tags, `build` pushes **the image it just tested** t
 | `tests/test_prepare_retrain.py` | hash rule, no shared labels, shares per family, stable membership, M1 counts unchanged, frozen report and hash |
 | `tests/test_train.py` | tiny training run, MLflow runs, `latest.json` promotion, reports, committed store refused |
 | `tests/test_m1_snapshot.py` | snapshot hash unchanged, relocated copy, `reports/` rebuilt equal, production report matches the pointer |
-| `tests/test_gate.py` | promote; reject on each criterion alone; boundaries; earlier-family criterion; AUCs reported but never gated; ROC / PR curve points and operating points, `null` without new families; end to end |
-| `tests/test_retrain.py` | batch planning; promotion, rejection and dry run on a small setup; a second round; what a promoted and a rejected real round write to the store; dry and local runs leave it unchanged; records never overwritten; threshold modes (fixed never reads validation, `target_fpr` chooses on validation benign rows only, the champion is never re-tuned) |
+| `tests/test_gate.py` | promote; reject on each criterion alone; boundaries; earlier-family criterion; AUCs reported but never gated; ROC / PR curve points and operating points, `null` without new families; end to end; criterion 7 pass and fail, seeded sample; baseline promote, reject and refusal; the 0.02 seen-F1 tolerance for the baseline kind only |
+| `tests/test_retrain.py` | batch planning; promotion, rejection and dry run on a small setup; a second round; what a promoted and a rejected real round write to the store; dry and local runs leave it unchanged; records never overwritten; threshold modes (fixed never reads validation, `target_fpr` chooses on validation benign rows only, the champion is never re-tuned); round kinds (baseline adds no families, keeps the round number, `baseline_<attempt>` names, refused before training, refusal in the job summary) |
 | `tests/test_thresholds.py` | `choose_threshold`: hand-computed examples, ties, target 0 and 1, a benign score of 1.0, the rounding fallback, exact `k` for float targets, properties on random scores |
-| `tests/test_retrain_workflow.py` | `retrain.yml`: dry-run defaults, `main` only, permissions, a PR for every real round (promoted or rejected) without duplicates, nothing under `.github/`, token and reviewer |
+| `tests/test_retrain_workflow.py` | `retrain.yml`: dry-run defaults, `main` only, permissions, a PR for every real round (promoted or rejected) without duplicates, nothing under `.github/`, token and reviewer; the `kind` choice input passed to `src.retrain`, branch prefix per kind |
 | `tests/test_kaizen_store.py` | the committed `mlflow_kaizen/` store: round 1 matches its report, relocated copies only, two rounds appended and read back, `src.report` finds a run there, the view command |
 | `tests/test_ablation.py` | the 2 x 2 grid, feature sets, M1 parameters, deterministic report, MLflow runs |
 | `tests/test_metrics.py` | ROC-AUC / PR-AUC on hand-computed examples, per-family scoring, the M1 AUC report and its checks |
@@ -952,7 +1006,8 @@ On pushes to `main` and `v*` tags, `build` pushes **the image it just tested** t
 | `tests/test_deploy_workflow.py` | `deploy.yml` triggers, tag format, image check, hook from the secret, wait and timeout; README and RUNBOOK |
 | `tests/test_docker.py` | `GIT_SHA` in `/health`; `Dockerfile` and `.dockerignore` checks |
 | `tests/test_explain.py` | `/explain` shape and agreement with `/predict`; SHAP additivity for gb, hgb, rf and logreg |
-| `tests/test_hyphen_evasion.py` | hyphen insertion keeps the suffix and splits the label in the middle |
+| `tests/test_hyphen_evasion.py` | hyphenated domains keep the suffix; live candidates are training-family DGA domains; live mode sends at most 4 x n requests and skips labels without room (fake service, no network) |
+| `tests/test_robustness.py` | `src/robustness.py`: fragile and hyphen-blind models, only detected labels checked, seeded order-independent sample, skipped labels never pass, a real v2 model robust and a v1 model not |
 | `tests/test_hyphens.py` | `insert_hyphens`: exactly k hyphens, never leading, trailing or adjacent, seeded and order independent, `None` without room |
 | `tests/test_hyphen_safe_features.py` | v1 values unchanged (golden hash), v2 is option D, hyphen-free features unchanged by inserted hyphens, P(dga) never lowered by hyphens, `monotonic_cst` passed by `src.retrain`, `/explain` for a v2 model |
 | `tests/test_explore_hyphen_options.py` | never opens the frozen eval set (poisoned file, patched readers, source scan), deterministic report, grouped matsnu halves, augmentation, the decision rule, the committed report follows it |

@@ -486,8 +486,9 @@ bound, 2.8 times the gate's 0.005 limit.
    `local-<UTC time>`; an earlier record is never overwritten).
 4. **On promotion** (not `--dry-run`): replace the model in `models/production/`, update
    `latest.json` (`round`, `phased_in_families`, frozen hash, `feature_version`, `threshold`,
-   `threshold_mode`, `target_fpr`, `validation_fpr`) and `reports/production_model.json`.
-   [RUNBOOK.md](RUNBOOK.md#roll-back-a-model) covers model rollback.
+   `threshold_mode`, `target_fpr`, `validation_fpr`, `round_kind`, `drift_reference`) and
+   `reports/production_model.json`. [RUNBOOK.md](RUNBOOK.md#roll-back-a-model) covers model
+   rollback.
 
 **The challenger's threshold** (`config.RETRAIN_THRESHOLD_MODE`, `src/thresholds.py`):
 
@@ -891,7 +892,8 @@ when there is no model.
       "POST /predict": {"count": 4, "by_status_class": {"2xx": 3, "4xx": 1}, "avg_latency_ms": 10.863}
     }
   },
-  "predictions": {"count": 3, "by_endpoint": {"POST /predict": 3, "POST /explain": 0}, "by_label": {"benign": 2, "dga": 1}, "mean_probability_dga": 0.3349, "out_of_scope": 1}
+  "predictions": {"count": 3, "by_endpoint": {"POST /predict": 3, "POST /explain": 0}, "by_label": {"benign": 2, "dga": 1}, "mean_probability_dga": 0.3349, "out_of_scope": 1},
+  "drift": {"window": 500, "count": 2, "flag_rate": 0.5, "histogram": [0.5, 0, 0, 0, 0, 0, 0, 0, 0, 0.5], "psi": null, "alert": false, "min_predictions": 200, "psi_alert": 0.2, "psi_clear": 0.1, "reference": null}
 }
 ```
 
@@ -901,6 +903,68 @@ when there is no model.
   per label, mean P(dga), out of scope), with `by_endpoint` telling the two apart.
 - **In memory:** counters reset on every restart, including Render spin-downs (`started_at`).
   Health checks inflate `requests.total`.
+
+**`drift` (final phase): does the traffic look different from what the model expects?**
+
+- **The window:** the last 500 in-scope predictions from both endpoints. Out-of-scope domains are
+  left out, because the model does not really score them. For the window, `/stats` gives the flag
+  rate, a 10-bin histogram of P(dga) (equal bins on [0, 1]) and the population stability index
+  against the model's reference: PSI = Σ (actual − expected) · ln(actual / expected), with empty
+  bins floored at 0.0001.
+- **The alert** needs at least 200 predictions in the window. It uses the standard PSI bands with
+  hysteresis:
+  - it switches **on** when PSI ≥ 0.2 (a significant shift);
+  - it switches **off** only when PSI falls below 0.1 (no shift);
+  - between 0.1 and 0.2 it keeps its previous state, so a PSI hovering around 0.2 does not flap.
+
+  The service logs one WARNING line (`dgalert.drift`) each time the alert switches on or off.
+- **The reference** (`drift_reference` in the model's `latest.json`) is the histogram and flag
+  rate of the **validation split's benign rows**.
+  - Benign rows, because normal traffic is mostly benign; the balanced validation set would make
+    normal traffic itself look like drift.
+  - It must come from rows the model did not train on. A model scores its own benign training
+    rows lower than unseen benign domains, so an in-sample reference would make normal traffic
+    alert.
+  - `src.retrain` computes it for every challenger. Retrained models are trained on `train_fit`,
+    which excludes validation.
+  - **The served M1 model has no reference** (`reference: null`, the alert never fires). It was
+    trained on all of `train`, validation included. A retrained model promoted in F6 brings an
+    out-of-sample one.
+  - `python -m src.drift_reference --pointer <file>` adds one to a pointer, with that warning; it
+    is meant for testing the mechanics on a copy.
+- **What it means and does not mean:** live traffic is unlabeled. Drift is a change in the inputs
+  (more or different DGA-looking domains, a new kind of benign traffic), **not a measured drop in
+  accuracy**. It says "look at the traffic", not "the model got worse".
+- **In memory:** the window resets on every restart, like the counters.
+
+**The drift demo** sends a benign-looking batch, then a DGA-heavy one, and prints `drift` after
+each:
+
+- **The benign batch** is `data/demo/drift_benign.txt`: 250 in-scope benign domains drawn (seed
+  42) from the validation split, the same distribution as the reference. Domains a model trained
+  on score lower than its reference and could themselves look like drift.
+- **The DGA-heavy batch** is 250 training-family DGA domains from the committed sample. No
+  processed data is needed.
+
+```powershell
+venv\Scripts\python -m scripts.drift_demo --url http://127.0.0.1:8000
+```
+
+It sends 500 requests and fills the window on purpose: **run it against the live service only for
+the presentation.** Against the served M1 model it shows the window filling but never alerts (no
+reference).
+
+In a local Docker run with a temporary pointer copy that has an (in-sample, mechanics-only)
+reference, the alert switched on:
+
+| After | Window | Flag rate | PSI | Alert |
+|---|---|---|---|---|
+| the benign batch | 250 | 0.088 | 0.0579 | false |
+| the DGA-heavy batch | 500 | 0.498 | 1.3791 | true |
+
+The reference's flag rate was 0.1058. The container logged exactly one WARNING line, "drift alert
+on" at 287 predictions (PSI 0.2001). Before the hysteresis, the same run logged three (on, off, on
+at 287, 288 and 289 predictions).
 
 Each request also logs one JSON line to stdout (`dgalert.access`), never the request body:
 
@@ -1022,7 +1086,7 @@ On pushes to `main` and `v*` tags, `build` pushes **the image it just tested** t
 | `tests/test_train.py` | tiny training run, MLflow runs, `latest.json` promotion, reports, committed store refused |
 | `tests/test_m1_snapshot.py` | snapshot hash unchanged, relocated copy, `reports/` rebuilt equal, production report matches the pointer |
 | `tests/test_gate.py` | promote; reject on each criterion alone; boundaries; earlier-family criterion; AUCs reported but never gated; ROC / PR curve points and operating points, `null` without new families; end to end; criterion 7 pass and fail, seeded sample; baseline promote, reject and refusal; the 0.02 seen-F1 tolerance for the baseline kind only; bootstrap intervals reported with the gate's point values, never changing a decision, no new-family recall in a baseline round |
-| `tests/test_retrain.py` | batch planning; promotion, rejection and dry run on a small setup; a second round; what a promoted and a rejected real round write to the store; dry and local runs leave it unchanged; records never overwritten; threshold modes (fixed never reads validation, `target_fpr` chooses on validation benign rows only, the champion is never re-tuned); round kinds (baseline adds no families, keeps the round number, `baseline_<attempt>` names, refused before training, refusal in the job summary); the bootstrap table in the round summary and its MLflow metrics |
+| `tests/test_retrain.py` | batch planning; promotion, rejection and dry run on a small setup; a second round; what a promoted and a rejected real round write to the store; dry and local runs leave it unchanged; records never overwritten; threshold modes (fixed never chooses the threshold from validation, `target_fpr` chooses on validation benign rows only, the champion is never re-tuned); round kinds (baseline adds no families, keeps the round number, `baseline_<attempt>` names, refused before training, refusal in the job summary); the bootstrap table in the round summary and its MLflow metrics; every challenger's drift reference in the report and the promoted `latest.json` |
 | `tests/test_bootstrap.py` | `src/bootstrap.py`: hand-computed point values, zero-width intervals for an always-right model, identical models within noise, label counts kept per resample, weighted metrics equal explicit resampling, seeded, no new-family recall without new families |
 | `tests/test_thresholds.py` | `choose_threshold`: hand-computed examples, ties, target 0 and 1, a benign score of 1.0, the rounding fallback, exact `k` for float targets, properties on random scores |
 | `tests/test_retrain_workflow.py` | `retrain.yml`: dry-run defaults, `main` only, permissions, a PR for every real round (promoted or rejected) without duplicates, nothing under `.github/`, token and reviewer; the `kind` choice input passed to `src.retrain`, branch prefix per kind |
@@ -1035,6 +1099,7 @@ On pushes to `main` and `v*` tags, `build` pushes **the image it just tested** t
 | `tests/test_model_loader.py` | pointer loading and override, SHA-256 check, version warning, the committed production model |
 | `tests/test_app.py` | `/health` and `/predict`: success, 503 cases, every 422 rule |
 | `tests/test_monitoring.py` | `/stats` counters, latency, label counts, `unmatched`, thread safety, JSON access log |
+| `tests/test_drift.py` | PSI on a hand-computed example and with empty bins, bins, the window size, alert on and off, hysteresis (no switch while PSI moves between 0.1 and 0.2, one on and one off over a full sequence), no alert below 200, no reference never alerts, the reference on validation benign rows; `/stats` drift switching on with one WARNING line, `/explain` counted and out-of-scope skipped, a mismatched reference ignored, the committed M1 pointer has none; `src.drift_reference` changes only the pointer; the demo's batches |
 | `tests/test_hardening.py` | scope warnings (C1, C2), `degraded` health (C3), input limit (C4), `output_units` (C5), `/` redirect (C6) |
 | `tests/test_ci.py` | CI jobs, triggers, pinned ruff, permissions, publishing rules, smoke test, deploy job |
 | `tests/test_deploy_workflow.py` | `deploy.yml` triggers, tag format, image check, hook from the secret, wait and timeout; README and RUNBOOK |

@@ -1,16 +1,16 @@
 {
-  "path": "models/production/model_20261201_165628.joblib",
-  "version": "20261201_165628",
+  "path": "models/production/model_20261201_171838.joblib",
+  "version": "20261201_171838",
   "model_type": "hgb",
-  "sha256": "d17e8429351544b569790388b3983d26e1c895df3862614f45da49af6554c514",
-  "mlflow_run_id": "cae35223d40e422882aef418bac44c41",
+  "sha256": "9a5c0fdc8a2a2e537070a3d56118e43d9a03753e760b68ec3a143ad2190ac6c3",
+  "mlflow_run_id": "38b3037389504b2eab24168273a8ff4a",
   "sklearn_version": "1.9.1",
   "python_version": "3.13",
   "feature_version": "v2",
-  "threshold": 0.622,
+  "threshold": 0.621,
   "threshold_mode": "target_fpr",
   "target_fpr": 0.1,
-  "validation_fpr": 0.09997362173568979,
+  "validation_fpr": 0.09984173041413875,
   "wordlist_sha256": "5fa730397e7956a2c9cc6698feb925531874b6aed63f5bf437de072be246b6f0",
   "feature_names": [
     "length",
@@ -29,38 +29,40 @@
     "is_dict_word",
     "hyphen_count"
   ],
-  "round": 2,
+  "round": 3,
   "round_kind": "phase_in",
   "drift_reference": {
     "source": "validation split, benign rows",
     "rows": 7582,
     "bins": 10,
     "histogram": [
-      0.5625,
-      0.1217,
-      0.067,
-      0.0491,
-      0.0479,
-      0.0435,
-      0.0434,
-      0.0328,
-      0.0178,
-      0.0142
+      0.5605,
+      0.1233,
+      0.0678,
+      0.0456,
+      0.0512,
+      0.0433,
+      0.0451,
+      0.0315,
+      0.0171,
+      0.0145
     ],
-    "flag_rate": 0.1,
+    "flag_rate": 0.0998,
     "feature_version": "v2",
-    "threshold": 0.622
+    "threshold": 0.621
   },
   "phased_in_families": [
     "matsnu",
     "nymaim",
-    "simda"
+    "simda",
+    "dyre",
+    "shiotob"
   ],
   "eval_frozen_sha256": "78f48f6b974375c31874e565a6705d0bf8250061589bdefe57663dae6fab0947",
   "gate_metrics": {
-    "seen_f1": 0.866361,
-    "false_positive_rate": 0.094912,
-    "overall_f1": 0.882392
+    "seen_f1": 0.865338,
+    "false_positive_rate": 0.097002,
+    "overall_f1": 0.892446
   },
-  "trained_at": "2026-12-01T16:56:28+00:00"
+  "trained_at": "2026-12-01T17:18:38+00:00"
 }

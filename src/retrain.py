@@ -204,7 +204,49 @@ def flat_metrics(decision: dict) -> dict[str, float]:
         for k, values in robustness["by_k"].items():
             if values["still_detected"] is not None:
                 metrics[f"{side}_still_detected_k{k}"] = values["still_detected"]
+    bootstrap = (decision.get("bootstrap") or {}).get("metrics", {})
+    for name, intervals in bootstrap.items():
+        difference = intervals["difference"]
+        if difference is not None:
+            metrics[f"bootstrap_{name}_diff_low"] = difference["low"]
+            metrics[f"bootstrap_{name}_diff_high"] = difference["high"]
     return metrics
+
+
+BOOTSTRAP_ROWS = [
+    ("seen_f1", "seen F1"),
+    ("false_positive_rate", "false-positive rate"),
+    ("new_family_recall", "new-family recall"),
+]
+
+
+def bootstrap_lines(decision: dict) -> list[str]:
+    """The bootstrap interval table (reported, not gated); empty for decisions before F4."""
+    bootstrap = decision.get("bootstrap")
+    if not bootstrap:
+        return []
+
+    def fmt(interval: dict) -> str:
+        return f"{interval['point']:.4f} [{interval['low']:.4f}, {interval['high']:.4f}]"
+
+    lines = [
+        "",
+        f"{bootstrap['confidence']:.0%} bootstrap intervals ({bootstrap['resamples']} paired "
+        "resamples of the frozen eval set, stratified by label; reported, not gated):",
+        "",
+        "| Metric | Champion | Challenger | Difference | Within noise? |",
+        "|---|---|---|---|---|",
+    ]
+    for name, label in BOOTSTRAP_ROWS:
+        m = bootstrap["metrics"][name]
+        if m["difference"] is None:
+            continue
+        noise = "yes" if m["difference"]["within_noise"] else "no"
+        lines.append(
+            f"| {label} | {fmt(m['champion'])} | {fmt(m['challenger'])} | "
+            f"{fmt(m['difference'])} | {noise} |"
+        )
+    return lines
 
 
 THRESHOLD_FREE_ROWS = [
@@ -312,6 +354,7 @@ def summary_markdown(report: dict) -> str:
     lines += ["", "| Phased-in family | Champion recall | Challenger recall |", "|---|---|---|"]
     lines += [f"| {f} | {champion[f]:.4f} | {challenger[f]:.4f} |" for f in families]
     lines += threshold_free_lines(decision)
+    lines += bootstrap_lines(decision)
     if "curves" in decision["metrics"]["challenger"]:
         lines += [
             "",
@@ -515,6 +558,7 @@ def run_round(
         train_time = time.perf_counter() - start
         # The threshold is fixed here, before the gate sees the frozen eval set.
         info, selection = challenger_scoring(challenger, processed_dir)
+        gate_start = time.perf_counter()
         decision = decide(
             champion,
             challenger,
@@ -526,6 +570,7 @@ def run_round(
             challenger_info=info,
             kind=kind,
         )
+        gate_time = time.perf_counter() - gate_start  # includes the bootstrap intervals (F4)
 
         mlflow.set_tags(
             {"model_type": config.RETRAIN_MODEL_TYPE, "round": str(round_number), "kind": kind}
@@ -561,7 +606,12 @@ def run_round(
             else {"validation_fpr": selection["validation_fpr"]}
         )
         mlflow.log_metrics(
-            {**flat_metrics(decision), **threshold_metrics, "train_time_s": train_time}
+            {
+                **flat_metrics(decision),
+                **threshold_metrics,
+                "train_time_s": train_time,
+                "gate_time_s": gate_time,
+            }
         )
         per_family = {"eval_frozen": decision["metrics"]["challenger"]["per_family_recall"]}
         mlflow.log_dict(per_family, config.PER_FAMILY_FILE)

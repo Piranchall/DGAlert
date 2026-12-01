@@ -34,6 +34,7 @@ from src.model_loader import (
     model_info,
     read_pointer,
 )
+from tests.conftest import is_m1_production
 from tests.test_gate import CHAMPION, EVAL, EVAL_HASH, NEW, PRIOR, V1
 
 TEST_VERSION = "test_len"  # a feature set that only exists in these tests
@@ -87,13 +88,18 @@ def test_wordlist_hash_ignores_line_endings(tmp_path: Path) -> None:
     assert wordlist_sha256(load_wordlist(lf)) == WORDLIST_SHA256
 
 
-def test_production_pointer_records_v1_threshold_and_wordlist() -> None:
+def test_production_pointer_records_its_feature_set_threshold_and_wordlist() -> None:
+    """Whatever model the production pointer names."""
     pointer = read_pointer(config.PRODUCTION_MODEL_POINTER)
-    assert pointer["feature_version"] == "v1"
-    assert pointer["threshold"] == 0.5
+    assert pointer["feature_version"] in FEATURE_SETS
+    assert isinstance(pointer["threshold"], float) and 0.0 < pointer["threshold"] <= 1.0
     assert pointer["wordlist_sha256"] == WORDLIST_SHA256
     info = model_info(pointer)
-    assert (info.feature_version, info.threshold) == ("v1", 0.5)
+    assert info.feature_version == pointer["feature_version"]
+    assert info.threshold == pointer["threshold"]
+    assert info.feature_names == feature_set(pointer["feature_version"]).names
+    if is_m1_production(pointer):
+        assert (info.feature_version, info.threshold) == ("v1", 0.5)
 
 
 # ---------------------------------------------------------------------------

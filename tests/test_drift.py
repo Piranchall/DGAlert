@@ -11,12 +11,20 @@ from fastapi.testclient import TestClient
 
 from scripts import drift_demo
 from src import config
-from src.app import app
+from src.app import app, served_drift_reference
 from src.drift import DriftWindow, bin_index, drift_reference, histogram, psi
 from src.drift_reference import WARNING, add_reference
 from src.features import FEATURE_NAMES, features_for_labels, second_level_label
-from src.model_loader import POINTER_ENV_VAR, ModelInfo, file_sha256, load_model, read_pointer
+from src.model_loader import (
+    POINTER_ENV_VAR,
+    ModelInfo,
+    file_sha256,
+    load_model,
+    model_info,
+    read_pointer,
+)
 from src.scope import check_scope
+from tests.conftest import is_m1_production, production_pointer
 
 V1 = ModelInfo("v1", 0.5, tuple(FEATURE_NAMES))
 LOW = {  # a reference whose benign traffic scores below 0.1, flags nothing
@@ -186,10 +194,27 @@ def test_a_reference_for_another_threshold_is_ignored(served_with) -> None:
         assert client.get("/stats").json()["drift"]["reference"] is None
 
 
-def test_the_committed_m1_pointer_has_no_reference() -> None:
-    # M1 trained on all of train, validation included: an in-sample reference could alert on
-    # normal traffic, so it has none until a retrained model is promoted (F6).
-    assert "drift_reference" not in read_pointer(config.PRODUCTION_MODEL_POINTER)
+def test_production_drift_reference_fits_the_model() -> None:
+    """Whatever model the production pointer names."""
+    pointer = production_pointer()
+    if is_m1_production(pointer):
+        # M1 trained on all of train, validation included: an in-sample reference could alert on
+        # normal traffic, so it has none.
+        assert "drift_reference" not in pointer
+        return
+    # A retrained model (train_fit) has an out-of-sample reference from validation benign rows.
+    reference = pointer["drift_reference"]
+    assert reference["source"] == "validation split, benign rows"
+    assert reference["rows"] > 0
+    assert reference["bins"] == config.DRIFT_BINS == len(reference["histogram"])
+    assert all(0.0 <= share <= 1.0 for share in reference["histogram"])
+    assert sum(reference["histogram"]) == pytest.approx(1.0, abs=1e-3)
+    assert 0.0 <= reference["flag_rate"] <= 1.0
+    assert (reference["feature_version"], reference["threshold"]) == (
+        pointer["feature_version"],
+        pointer["threshold"],
+    )
+    assert served_drift_reference(pointer, model_info(pointer)) == reference  # the API uses it
 
 
 # ---------------------------------------------------------------------------

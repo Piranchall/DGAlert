@@ -11,7 +11,7 @@ import pytest
 import sklearn
 
 from src import config
-from src.features import FEATURE_NAMES, extract_features
+from src.features import DEFAULT_FEATURE_VERSION, FEATURE_NAMES, extract_features, feature_set
 from src.model_loader import (
     POINTER_ENV_VAR,
     REQUIRED_FIELDS,
@@ -171,10 +171,15 @@ def production_metadata() -> dict:
 
 
 def test_production_pointer_has_all_fields() -> None:
+    """Whatever model the production pointer names."""
     metadata = production_metadata()
     assert metadata.keys() >= PRODUCTION_FIELDS
-    assert metadata["feature_names"] == list(FEATURE_NAMES)
-    assert metadata["phased_in_families"] == []
+    version = metadata.get("feature_version", DEFAULT_FEATURE_VERSION)
+    assert metadata["feature_names"] == list(feature_set(version).names)
+    # the phased-in families are always the first batches, in order (none for M1)
+    phased_in = metadata["phased_in_families"]
+    order = [family for batch in config.PHASE_IN_BATCHES for family in batch]
+    assert phased_in == order[: len(phased_in)]
     assert not Path(metadata["path"]).is_absolute()
 
 
@@ -191,4 +196,5 @@ def test_production_model_loads_from_another_cwd(
     monkeypatch.chdir(tmp_path)
     model, metadata = load_model()
     assert metadata["version"] == production_metadata()["version"]
-    assert list(model.feature_names_in_) == list(FEATURE_NAMES)
+    version = metadata.get("feature_version", DEFAULT_FEATURE_VERSION)
+    assert list(model.feature_names_in_) == list(feature_set(version).names)

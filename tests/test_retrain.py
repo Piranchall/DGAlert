@@ -427,12 +427,14 @@ def test_a_rejected_real_round_records_its_run_and_report_only(
 ) -> None:
     force_verdict(monkeypatch, promote=False)
     production_before = folder_hashes(production)
+    runs_before = store_runs(config.KAIZEN_STORE_DIR)  # every real round committed so far
     report, store_dir = kaizen_round(
         tmp_path, processed, production, eval_hash, write_kaizen_store=True
     )
     # what the record-only PR commits: the round report and the updated store
     assert report["applied"] is False and report["kaizen_store_updated"] is True
-    assert store_runs(store_dir) == {"781f46c202e54a3d82b90562749c5f45", report["mlflow_run_id"]}
+    assert "781f46c202e54a3d82b90562749c5f45" in runs_before  # round 1, 26 Nov
+    assert store_runs(store_dir) == runs_before | {report["mlflow_run_id"]}
     reports = sorted(p.name for p in (tmp_path / "reports" / "retrain").iterdir())
     assert reports == ["round_1_test.json", "round_1_test.md"]
     # models/production/ and the production report are untouched

@@ -556,6 +556,24 @@ retrained production model's run there.
 and parameters give the same decision, under the same round number and a new attempt id. Round 1
 was rejected in the real run and in a local dry run.
 
+**Summary of all rounds:**
+
+```powershell
+venv\Scripts\python -m scripts.rounds_summary   # writes reports/retrain/summary.json, .md and .svg
+```
+
+It reads only the committed round reports and `reports/eval_frozen.json`.
+- **Per round:** kind, decision, seen F1, FPR, new-family recall, robustness after 1 / 2 / 3
+  hyphens, threshold, and the model in production after it. Every real round's challenger is
+  listed, rejected ones included and marked.
+- **Per held-out family:** recall across rounds, starting from M1, with the control families also
+  pooled.
+- **A chart for the slides:** lines join the models that went live, and rejected challengers are
+  hollow markers.
+
+The summary and the results table in [Project Focus](#project-focus) are committed after the last
+round.
+
 ## Results
 
 Three MLflow parent runs in experiment `dgalert-m1` (seed 42, threshold 0.5 on P(dga), positive
@@ -1093,6 +1111,7 @@ On pushes to `main` and `v*` tags, `build` pushes **the image it just tested** t
 | `tests/test_bootstrap.py` | `src/bootstrap.py`: hand-computed point values, zero-width intervals for an always-right model, identical models within noise, label counts kept per resample, weighted metrics equal explicit resampling, seeded, no new-family recall without new families |
 | `tests/test_thresholds.py` | `choose_threshold`: hand-computed examples, ties, target 0 and 1, a benign score of 1.0, the rounding fallback, exact `k` for float targets, properties on random scores |
 | `tests/test_retrain_workflow.py` | `retrain.yml`: dry-run defaults, `main` only, permissions, a PR for every real round (promoted or rejected) without duplicates, nothing under `.github/`, token and reviewer; the `kind` choice input passed to `src.retrain`, branch prefix per kind |
+| `tests/test_rounds_summary.py` | `scripts/rounds_summary.py` on synthetic reports in both formats: order (legacy first, then Actions run id), labels, production after each round, per-family and pooled control recall, local attempts and dry runs refused, deterministic outputs, valid SVG with lines only through live models, reads only committed reports; and on the real committed reports |
 | `tests/test_kaizen_store.py` | the committed `mlflow_kaizen/` store: round 1 matches its report, relocated copies only, two rounds appended and read back, `src.report` finds a run there, the view command |
 | `tests/test_ablation.py` | the 2 x 2 grid, feature sets, M1 parameters, deterministic report, MLflow runs |
 | `tests/test_metrics.py` | ROC-AUC / PR-AUC on hand-computed examples, per-family scoring, the M1 AUC report and its checks |

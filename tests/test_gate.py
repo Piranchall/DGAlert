@@ -18,7 +18,7 @@ from src import config
 from src import gate as gate_module
 from src import metrics as metrics_module
 from src.features import FEATURE_NAMES, extract_features
-from src.gate import committed_sha256, decide, write_decision
+from src.gate import BaselineRefusedError, committed_sha256, decide, write_decision
 from src.model_loader import ModelInfo
 from src.prepare_retrain import content_hash
 
@@ -31,6 +31,7 @@ CRITERIA = [
     "false_positive_rate",
     "prior_family_recall",
     "sanity_domains",
+    "hyphen_robustness",
 ]
 
 
@@ -45,13 +46,25 @@ SANITY_KEYS = {
 
 
 class LookupModel:
-    """P(dga) = 1 for the feature rows in dga_keys, else 0 (scikit-learn predict_proba shape)."""
+    """P(dga) = 1 for the feature rows in dga_keys, else 0 (scikit-learn predict_proba shape).
 
-    def __init__(self, dga_keys: set[tuple[float, ...]]) -> None:
+    Hyphen probes (criterion 7) are real v1 features of hyphenated synthetic labels, which match no
+    key: a robust model flags every row with 1 to 3 hyphens (the synthetic rows have hyphen_count
+    above 1,000,000), a non-robust one none of them.
+    """
+
+    def __init__(self, dga_keys: set[tuple[float, ...]], robust: bool = True) -> None:
         self.dga_keys = dga_keys
+        self.robust = robust
 
     def predict_proba(self, x: pd.DataFrame) -> np.ndarray:
-        p = np.array([1.0 if features_key(row) in self.dga_keys else 0.0 for row in x.to_numpy()])
+        hyphens = x["hyphen_count"].to_numpy() if "hyphen_count" in x else np.zeros(len(x))
+        p = np.array(
+            [
+                1.0 if features_key(row) in self.dga_keys or (self.robust and 1 <= h <= 3) else 0.0
+                for row, h in zip(x.to_numpy(), hyphens, strict=True)
+            ]
+        )
         return np.column_stack([1 - p, p])
 
 
@@ -77,6 +90,7 @@ def model(
     new_tp: int = 10,
     prior_tp: int = 80,
     sanity_ok: bool = True,
+    robust: bool = True,
 ) -> LookupModel:
     """A model flagging the first N rows of each group as dga (counts out of GROUP_SIZES)."""
     keys: set[tuple[float, ...]] = set()
@@ -92,7 +106,7 @@ def model(
         wrong = not sanity_ok and domain == "google.com"
         if (label == "dga") != wrong:
             keys.add(key)
-    return LookupModel(keys)
+    return LookupModel(keys, robust)
 
 
 CHAMPION = model()
@@ -172,6 +186,7 @@ def test_threshold_free_metrics_cannot_reject(monkeypatch: pytest.MonkeyPatch) -
         ("false_positive_rate", model(new_tp=50, benign_fp=12), None),  # 0.05 -> 0.06
         ("prior_family_recall", model(new_tp=50, prior_tp=77), None),  # 0.80 -> 0.77
         ("sanity_domains", model(new_tp=50, sanity_ok=False), None),  # google.com flagged
+        ("hyphen_robustness", model(new_tp=50, robust=False), None),  # 0.0 after hyphens
     ],
 )
 def test_rejects_on_each_criterion_alone(
@@ -406,3 +421,123 @@ def test_curves_never_change_the_decision(monkeypatch: pytest.MonkeyPatch) -> No
     without = run(challenger)
     assert without["reasons"] == with_curves["reasons"]
     assert without["promote"] == with_curves["promote"]
+
+
+# ---------------------------------------------------------------------------
+# Criterion 7 (hyphen robustness) and the robustness baseline round (F3)
+# ---------------------------------------------------------------------------
+
+BASELINE_CRITERIA = [
+    "frozen_eval_hash",
+    "robustness_baseline",
+    "seen_f1",
+    "false_positive_rate",
+    "prior_family_recall",
+    "sanity_domains",
+    "hyphen_robustness",
+]
+FRAGILE_CHAMPION = model(robust=False)  # like the v1 models: one hyphen hides every detection
+
+
+def baseline(champion: LookupModel, challenger: LookupModel, **kwargs) -> dict:
+    return decide(
+        champion,
+        challenger,
+        EVAL,
+        [],
+        PRIOR,
+        expected_sha256=EVAL_HASH,
+        kind="robustness_baseline",
+        **BOTH_V1,
+        **kwargs,
+    )
+
+
+def test_criterion_7_passes_and_reports_the_champion_alongside() -> None:
+    decision = decide(
+        FRAGILE_CHAMPION, model(new_tp=50), EVAL, NEW, PRIOR, expected_sha256=EVAL_HASH, **BOTH_V1
+    )
+    assert decision["promote"] is True
+    r = reason(decision, "hyphen_robustness")
+    assert (r["champion"], r["challenger"], r["threshold"]) == (0.0, 1.0, 0.9)
+    assert "1.0000 / 1.0000 / 1.0000" in r["message"] and "champion 0.0000" in r["message"]
+    challenger = decision["metrics"]["challenger"]["hyphen_robustness"]
+    # its own detected seen-family DGA rows: 180 fam_a rows (held-out families never count)
+    assert (challenger["detected"], challenger["sampled"]) == (180, 180)
+    assert set(challenger["by_k"]) == {"1", "2", "3"}
+    assert all(v["skipped"] == 0 for v in challenger["by_k"].values())
+    assert decision["thresholds"]["hyphen_robustness_min"] == config.HYPHEN_ROBUSTNESS_MIN
+
+
+def test_criterion_7_fails_for_a_fragile_challenger() -> None:
+    decision = run(model(new_tp=50, robust=False))
+    assert decision["failed"] == ["hyphen_robustness"]
+    assert reason(decision, "hyphen_robustness")["challenger"] == 0.0
+
+
+def test_criterion_7_uses_a_seeded_sample_of_the_configured_size(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(config, "HYPHEN_ROBUSTNESS_SAMPLE", 50)
+    first = run(model(new_tp=50))["metrics"]["challenger"]["hyphen_robustness"]
+    assert (first["detected"], first["sampled"]) == (180, 50)
+    assert run(model(new_tp=50))["metrics"]["challenger"]["hyphen_robustness"] == first
+
+
+def test_robustness_baseline_promotes_when_only_the_challenger_is_robust() -> None:
+    decision = baseline(FRAGILE_CHAMPION, model(seen_tp=175))  # seen F1 drops by 0.014
+    assert decision["kind"] == "robustness_baseline"
+    assert [r["name"] for r in decision["reasons"]] == BASELINE_CRITERIA
+    assert decision["promote"] is True, decision["failed"]
+    assert reason(decision, "seen_f1")["threshold"] == 0.02
+    assert decision["thresholds"]["max_seen_f1_drop"] == 0.02
+    assert decision["new_families"] == []
+    assert decision["metrics"]["challenger"]["curves"]["new_families"] is None
+
+
+def test_robustness_baseline_rejects_a_challenger_that_is_not_robust() -> None:
+    decision = baseline(FRAGILE_CHAMPION, model(robust=False))
+    assert decision["promote"] is False
+    assert decision["failed"] == ["robustness_baseline", "hyphen_robustness"]
+
+
+def test_robustness_baseline_still_rejects_on_the_other_criteria() -> None:
+    decision = baseline(FRAGILE_CHAMPION, model(benign_fp=12))  # FPR 0.05 -> 0.06
+    assert decision["failed"] == ["false_positive_rate"]
+    decision = baseline(FRAGILE_CHAMPION, model(seen_tp=165))  # seen F1 drop 0.04 > 0.02
+    assert decision["failed"] == ["seen_f1"]
+
+
+def test_robustness_baseline_is_refused_when_the_champion_already_passes() -> None:
+    with pytest.raises(BaselineRefusedError, match="champion already passes criterion 7"):
+        baseline(model(robust=True), model(seen_tp=175))
+
+
+def test_the_0_02_seen_f1_tolerance_applies_to_the_baseline_kind_only() -> None:
+    challenger = model(new_tp=50, seen_tp=175)  # seen F1 0.9231 -> 0.9091
+    phase_in = run(challenger)
+    assert phase_in["failed"] == ["seen_f1"]
+    assert reason(phase_in, "seen_f1")["threshold"] == 0.01
+    assert "seen_f1" not in baseline(FRAGILE_CHAMPION, model(seen_tp=175))["failed"]
+
+
+@pytest.mark.parametrize(
+    ("new", "kind", "message"),
+    [
+        (["matsnu"], "robustness_baseline", "adds no families"),
+        ([], "phase_in", "new_families is empty"),
+        (["matsnu"], "retune", "unknown round kind"),
+    ],
+)
+def test_kind_and_families_must_match(new: list[str], kind: str, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        decide(
+            FRAGILE_CHAMPION,
+            model(),
+            EVAL,
+            new,
+            PRIOR,
+            expected_sha256=EVAL_HASH,
+            kind=kind,
+            **BOTH_V1,
+        )

@@ -153,6 +153,22 @@ gh run view $run --log-failed     # only if it failed: shows the failing step's 
 A green run means `/health` already reported the requested commit. The run summary records the
 image and the live commit.
 
+## Retraining round kinds
+
+Actions → Retrain → Run workflow on `main`, with two inputs: *dry_run* and *kind*.
+
+- **`phase_in`** (default; also the weekly scheduled dry run) adds the next batch of held-out
+  families. All three batches are phased in now, so it ends with "nothing to retrain".
+- **`robustness_baseline`** adds no family and may lose up to 0.02 seen F1 to make the model
+  hyphen-robust. It is allowed once: the job fails before training, with the reason in its summary,
+  when the champion already passes the hyphen-robustness criterion (true since the baseline round
+  of 1 Dec).
+
+Every real round opens a PR, "retrain: … (automated)" or "… rejected (automated)", from Piranchall's
+token; the other member reviews and merges it. A rejected round's record PR is merged too, and
+nothing is changed in response to a round's result: a change needs its own PR, merged before the
+next round.
+
 ## Roll back a model
 
 Each image contains its model, so rolling back a model is first an image rollback.
@@ -185,6 +201,13 @@ Each image contains its model, so rolling back a model is first an image rollbac
    run to `mlflow_kaizen/` and its report to `reports/retrain/`. Those records stay: they show what
    was promoted and why. Merging the rollback PR deploys automatically. Check `model_version` in
    `/health` again.
+
+**Rolling back a `v2` model** works the same way. Its `latest.json` carries the model's own
+`feature_version`, `threshold` and `drift_reference`, so restoring `models/production/` brings all
+three back together; nothing in `src/` or `config.py` changes. After the deploy, check that
+`/health` shows the good model's `model_version`, `feature_version` and `threshold`, and that
+`/stats` `drift.reference` matches it. Rolling back to M1 gives `v1`, 0.5 and `reference: null`
+(M1 has no drift reference, so the alert can no longer fire).
 
 **Do not revert #30** (S1, "Production model in the repo"). It added `models/production/`, so
 reverting it deletes the only production model: the next image would start `unhealthy` (503, no
@@ -220,6 +243,25 @@ after the start. This is the quickest way to tell whether a problem is in the im
   It covers only the time since `started_at`, so read it together with `uptime_seconds`. Render's
   health checks and the deploy workflow's polling also count in `requests.total` (as `GET
   /health`).
+
+## When the drift alert fires
+
+`/stats` `drift.alert` is true, and the service logged `drift alert on: PSI …` (Render → Logs).
+
+1. **Check that the served model has a reference:** `drift.reference` must not be `null`. A model
+   without one never alerts.
+2. **Read the window:** `drift.count` (at least 200), `flag_rate` against `reference.flag_rate`,
+   and which bins of `histogram` differ from `reference.histogram`. More mass in the high bins means
+   more DGA-looking traffic, or a new kind of benign traffic the model scores high.
+3. **Check whether it is a test:** `scripts/drift_demo.py` (500 requests) switches the alert on by
+   design. So does any burst of DGA domains.
+4. **It is not an accuracy measurement.** Live traffic is unlabeled, so the alert means the inputs
+   changed, not that the model got worse. Look at a sample of recent domains (the access log has
+   label and probability, not the domain) before acting. If a new DGA family is the cause, the
+   response is a new phase-in batch through its own PR and a retraining round, not a change to the
+   gate.
+5. **It switches off** only when PSI falls below 0.1, or when the process restarts (the window is
+   in memory). One WARNING line is logged per switch.
 
 ## When the health check fails
 

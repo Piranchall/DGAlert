@@ -22,6 +22,7 @@ from src import config, retrain
 from src import gate as gate_module
 from src.explain import build_explainer
 from src.features import FEATURE_NAMES, WORDLIST_SHA256, extract_features
+from src.gate import BaselineRefusedError
 from src.metrics import dga_probability
 from src.model_loader import file_sha256, load_model
 from src.prepare_retrain import content_hash
@@ -345,6 +346,7 @@ def test_real_gate_reasons_and_mlflow_run(
         "false_positive_rate",
         "prior_family_recall",
         "sanity_domains",
+        "hyphen_robustness",
     ]
     run = mlflow.MlflowClient(store["tracking_uri"]).get_run(report["mlflow_run_id"])
     assert run.data.tags["model_type"] == "hgb"
@@ -507,6 +509,10 @@ def test_parse_args() -> None:
     assert parse_args(["--dry-run"]).dry_run is True
     assert parse_args([]).write_kaizen_store is False
     assert parse_args(["--write-kaizen-store"]).write_kaizen_store is True
+    assert parse_args([]).kind == "phase_in"
+    assert parse_args(["--kind", "robustness_baseline"]).kind == "robustness_baseline"
+    with pytest.raises(SystemExit):
+        parse_args(["--kind", "retune"])
 
 
 def test_github_outputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -517,15 +523,34 @@ def test_github_outputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     assert lines == [
         "promoted=true",
         "round=3",
+        "kind=phase_in",
+        "name=round-3",
+        "title=round 3",
         "attempt=run42",
         f"summary={(tmp_path / 'round_3_run42.md').as_posix()}",
         f"report={(tmp_path / 'round_3_run42.json').as_posix()}",
+    ]
+    output.unlink()
+    baseline = {"applied": False, "round": 0, "attempt": "run7", "kind": "robustness_baseline"}
+    write_github_outputs(baseline, tmp_path)
+    assert output.read_text(encoding="utf-8").splitlines() == [
+        "promoted=false",
+        "round=0",
+        "kind=robustness_baseline",
+        "name=baseline",
+        "title=robustness baseline",
+        "attempt=run7",
+        f"summary={(tmp_path / 'baseline_run7.md').as_posix()}",
+        f"report={(tmp_path / 'baseline_run7.json').as_posix()}",
     ]
     output.unlink()
     write_github_outputs(None, tmp_path)
     assert output.read_text(encoding="utf-8").splitlines() == [
         "promoted=false",
         "round=",
+        "kind=",
+        "name=",
+        "title=",
         "attempt=",
         "summary=",
         "report=",
@@ -705,3 +730,117 @@ def test_unknown_threshold_mode_raises(
 
 def test_threshold_line_is_absent_for_reports_written_before_f1() -> None:
     assert retrain.threshold_lines({}) == []
+
+
+# ---------------------------------------------------------------------------
+# Round kinds (F3)
+# ---------------------------------------------------------------------------
+
+
+def test_robustness_baseline_adds_no_families_and_keeps_the_round_number(
+    tmp_path: Path,
+    processed: Path,
+    production: Path,
+    store: dict,
+    eval_hash: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    force_verdict(monkeypatch, promote=True)
+    # This small champion happens to be robust; treat it as fragile (the refusal itself is tested
+    # below and in tests/test_gate.py) so the round's plumbing can be checked.
+    fragile = {"detected": 10, "sampled": 10, "by_k": {k: {"still_detected": 0.0} for k in "123"}}
+    monkeypatch.setattr(retrain, "robustness_on", lambda *args, **kwargs: fragile)
+    monkeypatch.setattr(gate_module, "refuse_baseline_if_robust", lambda scores: None)
+    before = json.loads((production / "latest.json").read_text(encoding="utf-8"))
+    report = round_in(tmp_path, processed, production, store, eval_hash, kind="robustness_baseline")
+    assert report["kind"] == "robustness_baseline"
+    assert report["new_families"] == [] and report["phase_in_rows"] == 0
+    assert report["round"] == before.get("round", 0) == 0
+    assert report["decision"]["kind"] == "robustness_baseline"
+    assert "robustness_baseline" in [r["name"] for r in report["decision"]["reasons"]]
+    latest = json.loads((production / "latest.json").read_text(encoding="utf-8"))
+    assert (latest["round"], latest["round_kind"], latest["phased_in_families"]) == (
+        0,
+        "robustness_baseline",
+        [],
+    )
+    reports = tmp_path / "reports" / "retrain"
+    assert sorted(p.name for p in reports.iterdir()) == ["baseline_test.json", "baseline_test.md"]
+    summary = (reports / "baseline_test.md").read_text(encoding="utf-8")
+    assert summary.startswith("## Robustness baseline: **PROMOTE**")
+    assert "- New families: none" in summary
+    run = mlflow.MlflowClient(store["tracking_uri"]).get_run(report["mlflow_run_id"])
+    assert run.info.run_name == "baseline"
+    assert run.data.tags["kind"] == run.data.params["kind"] == "robustness_baseline"
+    # the next phase-in round is still round 1 (matsnu)
+    assert next_batch(latest["phased_in_families"]) == ["matsnu"]
+
+
+def test_a_phase_in_promotion_records_its_kind(
+    tmp_path: Path,
+    processed: Path,
+    production: Path,
+    store: dict,
+    eval_hash: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    force_verdict(monkeypatch, promote=True)
+    report = round_in(tmp_path, processed, production, store, eval_hash)
+    latest = json.loads((production / "latest.json").read_text(encoding="utf-8"))
+    assert (report["kind"], latest["round_kind"], latest["round"]) == ("phase_in", "phase_in", 1)
+    assert summary_markdown(report).startswith("## Round 1:")
+
+
+def test_a_robust_champion_refuses_the_baseline_before_training(
+    tmp_path: Path,
+    processed: Path,
+    production: Path,
+    store: dict,
+    eval_hash: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def no_training(*args, **kwargs):
+        raise AssertionError("a refused baseline round must not train")
+
+    robust = {"detected": 10, "sampled": 10, "by_k": {k: {"still_detected": 1.0} for k in "123"}}
+    monkeypatch.setattr(retrain, "robustness_on", lambda *args, **kwargs: robust)
+    monkeypatch.setattr(retrain, "fit_challenger", no_training)
+    with pytest.raises(BaselineRefusedError, match="champion already passes criterion 7"):
+        round_in(tmp_path, processed, production, store, eval_hash, kind="robustness_baseline")
+    assert not (tmp_path / "reports").exists()
+
+
+def test_main_writes_a_refusal_to_the_job_summary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+
+    def refused(**kwargs):
+        assert kwargs["kind"] == "robustness_baseline"
+        raise BaselineRefusedError("robustness_baseline refused: the champion already passes")
+
+    monkeypatch.setattr(retrain, "run_round", refused)
+    with pytest.raises(SystemExit, match="robustness_baseline refused"):
+        retrain.main(["--dry-run", "--kind", "robustness_baseline"])
+    text = summary.read_text(encoding="utf-8")
+    assert text.startswith("## Robustness baseline refused")
+    assert "the champion already passes" in text
+
+
+def test_criterion_7_values_are_logged_to_mlflow() -> None:
+    robustness = {"by_k": {"1": {"still_detected": 0.97}, "2": {"still_detected": None}}}
+    scores = {
+        "seen_f1": 0.9,
+        "new_family_recall": 0.5,
+        "prior_family_recall": None,
+        "false_positive_rate": 0.1,
+        "overall": {"f1": 0.9},
+        "hyphen_robustness": robustness,
+    }
+    decision = {"promote": False, "metrics": {"champion": scores, "challenger": scores}}
+    metrics = retrain.flat_metrics(decision)
+    assert metrics["challenger_still_detected_k1"] == 0.97
+    assert "challenger_still_detected_k2" not in metrics

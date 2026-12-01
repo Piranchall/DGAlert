@@ -275,3 +275,18 @@ def test_the_real_committed_reports(tmp_path: Path) -> None:
     assert summary["production_model"] == production["version"]
     assert summary["m1_model"] == "20261105_062411"
     ET.fromstring((tmp_path / "out" / "summary.svg").read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize(
+    ("label", "expected"),
+    [
+        ("round 2 (nymaim, simda), 1 Dec", ("round 2 (nymaim, simda)", "1 Dec")),
+        ("round 1 (matsnu), 26 Nov, rejected", ("round 1 (matsnu)", "26 Nov, rejected")),
+        ("robustness baseline, 1 Dec", ("robustness baseline", "1 Dec")),
+        ("M1", ("M1", "")),
+    ],
+)
+def test_axis_labels_keep_the_family_list_on_the_first_line(
+    label: str, expected: tuple[str, str]
+) -> None:
+    assert rs.axis_lines(label) == expected

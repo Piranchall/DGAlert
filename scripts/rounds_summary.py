@@ -293,6 +293,19 @@ def _num(value: float) -> str:
     return f"{value:.1f}"
 
 
+def axis_lines(label: str) -> tuple[str, str]:
+    """Split a round label into the round's name and the rest (date, decision) for two lines.
+
+    'round 2 (nymaim, simda), 1 Dec' -> ('round 2 (nymaim, simda)', '1 Dec'): the split comes
+    after the family list, whose own commas stay on the first line.
+    """
+    end = label.find(")")
+    if end != -1:
+        return label[: end + 1], label[end + 1 :].lstrip(", ")
+    first, _, rest = label.partition(", ")
+    return first, rest
+
+
 def svg(summary: dict[str, Any]) -> str:
     columns = summary["columns"]
     n = len(columns)
@@ -356,7 +369,7 @@ def svg(summary: dict[str, Any]) -> str:
         )
     # x axis labels: name on one line, date and decision on the next
     for i, column in enumerate(columns):
-        first, _, rest = column["label"].partition(", ")
+        first, rest = axis_lines(column["label"])
         out.append(
             f'<text x="{_num(x(i))}" y="{HEIGHT - BOTTOM + 22}" class="t" font-size="12" '
             f'text-anchor="middle">{escape(first)}</text>'

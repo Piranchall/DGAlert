@@ -77,9 +77,44 @@ without the matsnu rows, explains the rise:
 the gate report. A promotion opens the PR "retrain: round <n> (automated)", whose merge deploys the
 new model.
 
-**Next steps (final presentation):** hyphen-insensitive features (hyphens removed, `hyphen_count`
-dropped), a threshold chosen on validation for a target false-positive rate, and drift signals in
-`/stats`.
+**Done in the final phase:** hyphen-safe features (`v2`), a threshold chosen on validation for a
+target false-positive rate, and drift signals in `/stats`; the rounds' results are below.
+
+### Final-phase rounds: results
+
+From [`reports/retrain/summary.md`](reports/retrain/summary.md) (frozen eval set; every real round's
+challenger, the rejected 26 Nov attempt included). *In production after* shows which model went
+live.
+
+| # | Round | Kind | Decision | Seen F1 | FPR | New-family recall | Still detected 1 / 2 / 3 hyphens | Threshold | Features | In production after |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | round 1 (matsnu), 26 Nov, rejected | `phase_in` | REJECT (false_positive_rate) | 0.8850 | 0.1235 | 0.8727 | n/a (not measured then) | 0.5 | `v1` | `20261105_062411` |
+| 2 | robustness baseline, 1 Dec | `robustness_baseline` | PROMOTE | 0.8754 | 0.0916 | n/a | 1.0000 / 1.0000 / 1.0000 | 0.559 | `v2` | `20261201_150226` |
+| 3 | round 1 (matsnu), 1 Dec | `phase_in` | PROMOTE | 0.8718 | 0.0926 | 0.6757 | 1.0000 / 1.0000 / 1.0000 | 0.58945 | `v2` | `20261201_163259` |
+| 4 | round 2 (nymaim, simda), 1 Dec | `phase_in` | PROMOTE | 0.8664 | 0.0949 | 0.6078 | 1.0000 / 1.0000 / 1.0000 | 0.622 | `v2` | `20261201_165628` |
+| 5 | round 3 (dyre, shiotob), 1 Dec | `phase_in` | PROMOTE | 0.8653 | 0.0970 | 0.9872 | 1.0000 / 1.0000 / 1.0000 | 0.621 | `v2` | `20261201_171838` |
+
+Recall per held-out family (M1 is `20261105_062411`; #n is round n's challenger, `*` marks the
+rejected one; the other control families are in `summary.md`):
+
+| Family | Group | Phased in by | M1 | #1* | #2 | #3 | #4 | #5 |
+|---|---|---|---|---|---|---|---|---|
+| matsnu | phase_in | round 1 (matsnu), 1 Dec | 0.0560 | 0.8727 | 0.1935 | 0.6757 | 0.8014 | 0.7997 |
+| nymaim | phase_in | round 2 (nymaim, simda), 1 Dec | 0.2053 | 0.5189 | 0.2069 | 0.3235 | 0.4943 | 0.4795 |
+| simda | phase_in | round 2 (nymaim, simda), 1 Dec | 0.4288 | 0.4411 | 0.4007 | 0.3849 | 0.7294 | 0.7223 |
+| dyre | phase_in | round 3 (dyre, shiotob), 1 Dec | 0.6446 | 0.4604 | 0.4653 | 0.4330 | 0.4394 | 1.0000 |
+| shiotob | phase_in | round 3 (dyre, shiotob), 1 Dec | 0.7238 | 0.6952 | 0.6873 | 0.6762 | 0.6746 | 0.9746 |
+| banjori | control |  | 1.0000 | 0.9920 | 0.9952 | 0.9486 | 0.9181 | 0.9021 |
+| **control families (pooled)** | control | | 0.9957 | 0.9945 | 0.9909 | 0.9847 | 0.9797 | 0.9782 |
+
+From M1 to round 3, recall on all five phased-in families rose, and the nine control families,
+never phased in, went from 0.9957 to 0.9782 pooled; banjori, the largest change among them, went
+from 1.0000 to 0.9021.
+
+![Recall per held-out family across retraining rounds](reports/retrain/summary.svg)
+
+After a new round merges, regenerate the summary with `python -m scripts.rounds_summary` (the
+round PRs do not do it).
 
 ## Architecture
 
@@ -571,8 +606,9 @@ It reads only the committed round reports and `reports/eval_frozen.json`.
 - **A chart for the slides:** lines join the models that went live, and rejected challengers are
   hollow markers.
 
-The summary and the results table in [Project Focus](#project-focus) are committed after the last
-round.
+The summary (`reports/retrain/summary.json`, `.md`, `.svg`) and the results table in
+[Project Focus](#final-phase-rounds-results) are committed. After a new round merges, regenerate
+them: the round PRs do not.
 
 ## Results
 

@@ -1,0 +1,277 @@
+{
+  "description": "Descriptive analysis after all rounds, on the frozen eval set's benign rows; not a gate decision. Each model is scored with its own feature version and threshold; intervals: src.bootstrap (1000 paired resamples, seed 42).",
+  "benign_rows": 19144,
+  "hyphenated_benign_rows": 1803,
+  "models": [
+    {
+      "label": "M1",
+      "version": "20261105_062411",
+      "sha256": "140989615550baed7e883885e0bfe3fd3b855b79e11bc70ff2d9f3d9f3a11b47",
+      "feature_version": "v1",
+      "threshold": 0.5,
+      "hyphenated": {
+        "rows": 1803,
+        "flagged": 0,
+        "false_positive_rate": {
+          "point": 0.0,
+          "low": 0.0,
+          "high": 0.0
+        },
+        "difference_from_m1": {
+          "point": 0.0,
+          "low": 0.0,
+          "high": 0.0,
+          "within_noise": true
+        }
+      },
+      "non_hyphenated": {
+        "rows": 17341,
+        "flagged": 2041,
+        "false_positive_rate": {
+          "point": 0.117698,
+          "low": 0.113027,
+          "high": 0.122254
+        },
+        "difference_from_m1": {
+          "point": 0.0,
+          "low": 0.0,
+          "high": 0.0,
+          "within_noise": true
+        }
+      },
+      "training_class_balance": {
+        "rows": 153627,
+        "dga": 76771,
+        "dga_share": 0.4997
+      },
+      "example": {
+        "domain": "wedding-muscle.com",
+        "probability": 0.0036,
+        "label": "benign",
+        "base_value": -0.0369,
+        "hyphen_count_contribution": -3.4257
+      }
+    },
+    {
+      "label": "robustness baseline, 1 Dec",
+      "version": "20261201_150226",
+      "sha256": "67f17b1eaeb7439ba040f2cf5c6c2d604f7273684f5005b79de8228d52dd34c3",
+      "feature_version": "v2",
+      "threshold": 0.559,
+      "hyphenated": {
+        "rows": 1803,
+        "flagged": 269,
+        "false_positive_rate": {
+          "point": 0.149196,
+          "low": 0.133111,
+          "high": 0.16528
+        },
+        "difference_from_m1": {
+          "point": 0.149196,
+          "low": 0.133111,
+          "high": 0.16528,
+          "within_noise": false
+        }
+      },
+      "non_hyphenated": {
+        "rows": 17341,
+        "flagged": 1485,
+        "false_positive_rate": {
+          "point": 0.085635,
+          "low": 0.081772,
+          "high": 0.089617
+        },
+        "difference_from_m1": {
+          "point": -0.032063,
+          "low": -0.034717,
+          "high": -0.029409,
+          "within_noise": false
+        }
+      },
+      "training_class_balance": {
+        "rows": 138248,
+        "dga": 68974,
+        "dga_share": 0.4989
+      },
+      "example": {
+        "domain": "wedding-muscle.com",
+        "probability": 0.5309,
+        "label": "benign",
+        "base_value": -0.1766,
+        "hyphen_count_contribution": 0.0
+      }
+    },
+    {
+      "label": "round 1 (matsnu), 1 Dec",
+      "version": "20261201_163259",
+      "sha256": "5bd0d5f8c186ffbfad9aba486f61b06926a6e604bd8848f252fe224b673e04f4",
+      "feature_version": "v2",
+      "threshold": 0.58945,
+      "hyphenated": {
+        "rows": 1803,
+        "flagged": 346,
+        "false_positive_rate": {
+          "point": 0.191902,
+          "low": 0.174154,
+          "high": 0.208541
+        },
+        "difference_from_m1": {
+          "point": 0.191902,
+          "low": 0.174154,
+          "high": 0.208541,
+          "within_noise": false
+        }
+      },
+      "non_hyphenated": {
+        "rows": 17341,
+        "flagged": 1426,
+        "false_positive_rate": {
+          "point": 0.082233,
+          "low": 0.078254,
+          "high": 0.086212
+        },
+        "difference_from_m1": {
+          "point": -0.035465,
+          "low": -0.038291,
+          "high": -0.032524,
+          "within_noise": false
+        }
+      },
+      "training_class_balance": {
+        "rows": 140657,
+        "dga": 71383,
+        "dga_share": 0.5075
+      },
+      "example": {
+        "domain": "wedding-muscle.com",
+        "probability": 0.5656,
+        "label": "benign",
+        "base_value": -0.1448,
+        "hyphen_count_contribution": 0.161
+      }
+    },
+    {
+      "label": "round 2 (nymaim, simda), 1 Dec",
+      "version": "20261201_165628",
+      "sha256": "d17e8429351544b569790388b3983d26e1c895df3862614f45da49af6554c514",
+      "feature_version": "v2",
+      "threshold": 0.622,
+      "hyphenated": {
+        "rows": 1803,
+        "flagged": 382,
+        "false_positive_rate": {
+          "point": 0.211869,
+          "low": 0.194121,
+          "high": 0.229617
+        },
+        "difference_from_m1": {
+          "point": 0.211869,
+          "low": 0.194121,
+          "high": 0.229617,
+          "within_noise": false
+        }
+      },
+      "non_hyphenated": {
+        "rows": 17341,
+        "flagged": 1435,
+        "false_positive_rate": {
+          "point": 0.082752,
+          "low": 0.078831,
+          "high": 0.086618
+        },
+        "difference_from_m1": {
+          "point": -0.034946,
+          "low": -0.038002,
+          "high": -0.031774,
+          "within_noise": false
+        }
+      },
+      "training_class_balance": {
+        "rows": 145478,
+        "dga": 76204,
+        "dga_share": 0.5238
+      },
+      "example": {
+        "domain": "wedding-muscle.com",
+        "probability": 0.6327,
+        "label": "dga",
+        "base_value": 0.1927,
+        "hyphen_count_contribution": 0.2633
+      }
+    },
+    {
+      "label": "round 3 (dyre, shiotob), 1 Dec",
+      "version": "20261201_171838",
+      "sha256": "9a5c0fdc8a2a2e537070a3d56118e43d9a03753e760b68ec3a143ad2190ac6c3",
+      "feature_version": "v2",
+      "threshold": 0.621,
+      "hyphenated": {
+        "rows": 1803,
+        "flagged": 395,
+        "false_positive_rate": {
+          "point": 0.219079,
+          "low": 0.201331,
+          "high": 0.237382
+        },
+        "difference_from_m1": {
+          "point": 0.219079,
+          "low": 0.201331,
+          "high": 0.237382,
+          "within_noise": false
+        }
+      },
+      "non_hyphenated": {
+        "rows": 17341,
+        "flagged": 1462,
+        "false_positive_rate": {
+          "point": 0.084309,
+          "low": 0.080271,
+          "high": 0.088405
+        },
+        "difference_from_m1": {
+          "point": -0.033389,
+          "low": -0.036272,
+          "high": -0.030388,
+          "within_noise": false
+        }
+      },
+      "training_class_balance": {
+        "rows": 150229,
+        "dga": 80955,
+        "dga_share": 0.5389
+      },
+      "example": {
+        "domain": "wedding-muscle.com",
+        "probability": 0.6635,
+        "label": "dga",
+        "base_value": 0.446,
+        "hyphen_count_contribution": 0.2713
+      }
+    }
+  ],
+  "threshold_only_counterfactual": {
+    "description": "v1 features + matsnu, threshold chosen on validation for TARGET_FPR (F1's dry run, #67); descriptive, not a gate decision",
+    "threshold": 0.5717,
+    "validation_fpr": 0.1,
+    "seen_f1": 0.881,
+    "false_positive_rate": 0.0944,
+    "matsnu_recall": 0.7487,
+    "six_m2_criteria": {
+      "frozen_eval_hash": true,
+      "new_family_recall": true,
+      "seen_f1": true,
+      "false_positive_rate": true,
+      "prior_family_recall": true,
+      "sanity_domains": true
+    },
+    "passes_six_m2_criteria": true,
+    "hyphen_robustness": {
+      "passed": false,
+      "still_detected": {
+        "1": 0.008,
+        "2": 0.0005,
+        "3": 0.0
+      }
+    }
+  }
+}

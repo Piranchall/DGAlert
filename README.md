@@ -497,9 +497,10 @@ bound, 2.8 times the gate's 0.005 limit.
   matsnu far better (ROC-AUC 0.1876 → 0.9298) but was rejected on the false-positive rate
   (0.1066 → 0.1235) at 0.5. Each challenger should instead pick its own threshold for a declared
   false-positive rate, on data the gate never sees.
-- **`"fixed"` (the current setting):** the challenger uses `RETRAIN_THRESHOLD` = 0.5, as in
-  Milestone 2. F6 switches the mode to `"target_fpr"`, in its own PR before the rounds that use it.
-- **`"target_fpr"`:** after training, the challenger scores the **validation split's benign rows**
+- **`"fixed"`:** the challenger uses `RETRAIN_THRESHOLD` = 0.5, as in Milestone 2 (the setting
+  until F6).
+- **`"target_fpr"` (the current setting since F6, switched in its own PR before the rounds that
+  use it):** after training, the challenger scores the **validation split's benign rows**
   (never the frozen eval set) and gets a threshold at which at most `TARGET_FPR` = 0.10 of them
   are flagged. 0.10 was declared on 1 Dec, just below the M1 champion's frozen-set rate of 0.1066,
   so a tuned model does not raise more false alarms than M1.
@@ -759,7 +760,9 @@ hyphenated, the hyphen becomes a DGA signal, which B cannot use.
 On `wedding-muscle.com` (a real hyphenated site), a v2 model trained on `train_fit` gives
 `hyphen_count` a contribution of exactly 0.0 in `/explain`; trained with the whole matsnu pool,
 +0.16 log-odds. Both leave it benign at their thresholds (P(dga) 0.531 < 0.559, 0.566 < 0.589).
-The served model stays v1 until F6 sets `RETRAIN_FEATURE_VERSION = "v2"`.
+Since F6, retraining uses `RETRAIN_FEATURE_VERSION = "v2"` (with `RETRAIN_THRESHOLD_MODE =
+"target_fpr"`). The served model stays the M1 model (v1, threshold 0.5) until a round promotes a v2
+model.
 
 ### dyre and the tree models
 
@@ -928,8 +931,8 @@ when there is no model.
   - `src.retrain` computes it for every challenger. Retrained models are trained on `train_fit`,
     which excludes validation.
   - **The served M1 model has no reference** (`reference: null`, the alert never fires). It was
-    trained on all of `train`, validation included. A retrained model promoted in F6 brings an
-    out-of-sample one.
+    trained on all of `train`, validation included. A retrained model promoted by a round (F6 on)
+    brings an out-of-sample one.
   - `python -m src.drift_reference --pointer <file>` adds one to a pointer, with that warning; it
     is meant for testing the mechanics on a copy.
 - **What it means and does not mean:** live traffic is unlabeled. Drift is a change in the inputs
@@ -1025,8 +1028,8 @@ The live calls are in [Quick start, step 5](#5-deployment).
   `moi-qidfvjjhjmndqp.in`, `hyphen_count` −7.50 log-odds; the same with the hyphen in the middle,
   as measured in Milestone 2). **0 of the 76771 training DGA rows** have a hyphen, and round 1
   showed retraining on matsnu alone does not fix it.
-  Feature set `v2` removes it ([hyphen-safe features](#hyphen-safe-features-v2-final-phase)); the
-  served model uses it from F6.
+  Feature set `v2` removes it ([hyphen-safe features](#hyphen-safe-features-v2-final-phase)).
+  Retraining uses v2 since F6; the served model uses it once a round promotes a v2 model.
 
   ```powershell
   venv\Scripts\python -m scripts.hyphen_evasion                                         # local model, needs data/processed/
@@ -1040,8 +1043,8 @@ The live calls are in [Quick start, step 5](#5-deployment).
   recall 0.8934). In 10,000 domains with 1% DGA, gb finds about 89 of the 100 (`recall_seen`
   0.8853) but flags about 1,055 of the 9,900 benign ones: only about 7.7% of alerts are real
   (88.53 / (88.53 + 1055.34) = 0.0774). Retraining can choose the threshold on validation for a
-  target false-positive rate ([retraining loop](#retraining-loop-milestone-2)); it is switched on
-  in F6.
+  target false-positive rate ([retraining loop](#retraining-loop-milestone-2)); retraining does so
+  since F6, and the served model uses such a threshold once a round promotes one.
 - **Tranco label noise:** Tranco ranks popularity, not safety, so its long tail includes
   machine-generated-looking names that may be malicious (e.g. `zpsczg.cn`, flagged in round 1). Part
   of the 0.1066 may be label noise; how much is not measured.

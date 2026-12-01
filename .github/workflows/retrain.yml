@@ -7,6 +7,10 @@ name: Retrain
 #   retrain/round-<n>-run<run id> that needs a review:
 #   - promoted: "retrain: round <n> (automated)": model, latest.json, reports and the store;
 #   - rejected: "retrain: round <n> rejected (automated)": the round report and the store only.
+# - Round kinds (input kind, F3): phase_in adds the next batch; robustness_baseline adds no family,
+#   is allowed once while the champion fails the hyphen-robustness criterion, and uses the branch
+#   retrain/baseline-<attempt> and the title "retrain: robustness baseline ...". A refused baseline
+#   round fails the job with the reason in the job summary.
 # - The weekly schedule is always a dry run (the committed store is never changed): data and
 #   training are deterministic, so a real weekly run would only repeat the same result.
 # The working MLflow store and the round report are uploaded as an artifact on every run.
@@ -18,6 +22,13 @@ on:
         description: "Dry run: train and gate only, never change models/production/ or open a PR"
         type: boolean
         default: true
+      kind:
+        description: "Round kind: phase_in (next batch) or robustness_baseline (once, no new families)"
+        type: choice
+        options:
+          - phase_in
+          - robustness_baseline
+        default: phase_in
   schedule:
     - cron: "0 3 * * 1" # Mondays 03:00 UTC, always a dry run
 
@@ -33,6 +44,8 @@ env:
   PYTHON_VERSION: "3.13"
   # Real rounds only when dispatched by hand with dry_run unticked; the schedule is always dry.
   DRY_RUN: ${{ github.event_name != 'workflow_dispatch' || inputs.dry_run }}
+  # The schedule has no inputs: it always runs a phase_in dry run.
+  KIND: ${{ inputs.kind || 'phase_in' }}
   # The PR is opened by the owner of RETRAIN_PR_TOKEN and review is requested from the other one.
   MEMBERS: "Piranchall hmazhar008"
 
@@ -72,11 +85,16 @@ jobs:
         run: |
           round="$(python -c 'import json; p = json.load(open("models/production/latest.json")); print(int(p.get("round", 0)) + 1)')"
           echo "round=$round" >> "$GITHUB_OUTPUT"
-          # A promotion PR and a record-only (rejected) PR both use retrain/round-<n>-<attempt>.
-          export ROUND_PREFIX="retrain/round-$round-"
+          # A promotion PR and a record-only (rejected) PR both use retrain/round-<n>-<attempt>
+          # (retrain/baseline-<attempt> for the robustness baseline round).
+          if [ "$KIND" = "robustness_baseline" ]; then
+            export ROUND_PREFIX="retrain/baseline-"
+          else
+            export ROUND_PREFIX="retrain/round-$round-"
+          fi
           open="$(gh pr list --state open --limit 200 --json headRefName --jq '[.[] | select(.headRefName | startswith($ENV.ROUND_PREFIX))] | length')"
           if [ "$open" != "0" ]; then
-            echo "::notice::the PR for round $round is already open: nothing to do until it is merged or closed"
+            echo "::notice::a PR with the prefix $ROUND_PREFIX is already open: nothing to do until it is merged or closed"
             echo "skip=true" >> "$GITHUB_OUTPUT"
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
@@ -96,9 +114,9 @@ jobs:
         if: steps.pending.outputs.skip != 'true'
         run: |
           if [ "$DRY_RUN" = "true" ]; then
-            python -m src.retrain --dry-run
+            python -m src.retrain --dry-run --kind "$KIND"
           else
-            python -m src.retrain
+            python -m src.retrain --kind "$KIND"
           fi
 
       - name: Gate report in the job summary
@@ -130,6 +148,8 @@ jobs:
           GH_TOKEN: ${{ secrets.RETRAIN_PR_TOKEN }}
           GH_REPO: ${{ github.repository }}
           ROUND: ${{ steps.retrain.outputs.round }}
+          NAME: ${{ steps.retrain.outputs.name }}
+          TITLE: ${{ steps.retrain.outputs.title }}
           ATTEMPT: ${{ steps.retrain.outputs.attempt }}
           PROMOTED: ${{ steps.retrain.outputs.promoted }}
           SUMMARY: ${{ steps.retrain.outputs.summary }}
@@ -149,14 +169,15 @@ jobs:
             if [ "$member" != "$owner" ]; then reviewer="$member"; fi
           done
 
-          branch="retrain/round-$ROUND-$ATTEMPT"
+          # NAME is round-<n> or baseline; TITLE is "round <n>" or "robustness baseline".
+          branch="retrain/$NAME-$ATTEMPT"
           git switch -c "$branch"
           git add mlflow_kaizen "$REPORT" "$SUMMARY"
           if [ "$PROMOTED" = "true" ]; then
-            title="retrain: round $ROUND (automated)"
+            title="retrain: $TITLE (automated)"
             git add models/production reports/production_model.json
           else
-            title="retrain: round $ROUND rejected (automated)"
+            title="retrain: $TITLE rejected (automated)"
           fi
           if git diff --cached --name-only | grep -q '^\.github/'; then
             echo "::error::refusing to commit files under .github/"
@@ -170,4 +191,4 @@ jobs:
             --title "$title" \
             --body-file "$SUMMARY" \
             --reviewer "$reviewer"
-          echo "opened the PR for round $ROUND, attempt $ATTEMPT (author $owner, reviewer $reviewer)" >> "$GITHUB_STEP_SUMMARY"
+          echo "opened the PR for $TITLE (round $ROUND), attempt $ATTEMPT (author $owner, reviewer $reviewer)" >> "$GITHUB_STEP_SUMMARY"

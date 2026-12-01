@@ -87,7 +87,10 @@ def test_mlflow_store_and_report_always_uploaded() -> None:
 def test_open_round_pr_of_either_kind_is_not_duplicated() -> None:
     run = step("Skip if this round's PR is already open")["run"]
     # both a promotion and a rejection PR use the branch prefix retrain/round-<n>-
+    # (retrain/baseline- for the robustness baseline round)
     assert 'export ROUND_PREFIX="retrain/round-$round-"' in run
+    assert 'if [ "$KIND" = "robustness_baseline" ]; then' in run
+    assert 'export ROUND_PREFIX="retrain/baseline-"' in run
     assert "startswith($ENV.ROUND_PREFIX)" in run
     assert "--state open" in run
     for name in ("Prepare data", "Retrain and run the gate"):
@@ -109,7 +112,8 @@ def test_pr_contents_title_and_reviewer() -> None:
     run = step(PR_STEP)["run"]
     assert '[ -z "$GH_TOKEN" ]' in run
     # the attempt (run<Actions run id>) keeps retries of a rejected batch apart
-    assert 'branch="retrain/round-$ROUND-$ATTEMPT"' in run
+    # NAME is round-<n> or baseline (src.retrain.write_github_outputs)
+    assert 'branch="retrain/$NAME-$ATTEMPT"' in run
     assert '--title "$title"' in run
     assert '--body-file "$SUMMARY"' in run
     assert '--reviewer "$reviewer"' in run
@@ -118,10 +122,10 @@ def test_pr_contents_title_and_reviewer() -> None:
     assert 'git add mlflow_kaizen "$REPORT" "$SUMMARY"' in run
     # only a promotion commits the model and the production report
     promoted, rejected = run.split('if [ "$PROMOTED" = "true" ]; then', 1)[1].split("else", 1)
-    assert 'title="retrain: round $ROUND (automated)"' in promoted
+    assert 'title="retrain: $TITLE (automated)"' in promoted
     assert "git add models/production reports/production_model.json" in promoted
     rejected = rejected.split("fi", 1)[0]
-    assert 'title="retrain: round $ROUND rejected (automated)"' in rejected
+    assert 'title="retrain: $TITLE rejected (automated)"' in rejected
     assert "git add" not in rejected
     # The reviewer is the member who does not own the token.
     assert WORKFLOW["env"]["MEMBERS"].split() == ["Piranchall", "hmazhar008"]
@@ -142,6 +146,8 @@ def test_pr_step_reads_the_retrain_outputs() -> None:
     env = step(PR_STEP)["env"]
     for name, output in (
         ("ROUND", "round"),
+        ("NAME", "name"),
+        ("TITLE", "title"),
         ("ATTEMPT", "attempt"),
         ("PROMOTED", "promoted"),
         ("SUMMARY", "summary"),
@@ -159,3 +165,15 @@ def test_no_expressions_inside_shell_scripts() -> None:
 def test_action_versions_match_ci() -> None:
     uses = {s["uses"] for s in JOB["steps"] if "uses" in s}
     assert uses == {"actions/checkout@v7", "actions/setup-python@v7", "actions/upload-artifact@v7"}
+
+
+def test_kind_is_a_choice_defaulting_to_phase_in_and_passed_to_src_retrain() -> None:
+    kind = triggers()["workflow_dispatch"]["inputs"]["kind"]
+    assert kind["type"] == "choice"
+    assert kind["options"] == list(config.ROUND_KINDS)
+    assert kind["default"] == "phase_in"
+    # the schedule has no inputs, so it runs a phase_in dry run
+    assert WORKFLOW["env"]["KIND"] == "${{ inputs.kind || 'phase_in' }}"
+    run = step("Retrain and run the gate")["run"]
+    assert 'python -m src.retrain --dry-run --kind "$KIND"' in run
+    assert 'python -m src.retrain --kind "$KIND"' in run

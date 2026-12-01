@@ -49,7 +49,8 @@ Quotes are from our Milestone 0 proposal. Each number names the committed file i
    - **Now:** six criteria ([Promotion gate](../README.md#promotion-gate-milestone-2)): recall on
      the new families, F1 on the seen families, false-positive rate, recall on earlier phased-in
      families, the sanity domains and the frozen hash. Both models are scored on the same rows,
-     instead of comparing stored numbers.
+     instead of comparing stored numbers. A seventh criterion, hyphen robustness, was added in the
+     final phase (F3), with a one-time robustness baseline round.
    - **Why: round 1 shows the old rule would have promoted a worse model**
      (`reports/retrain/round_1_rejected.json`, Actions run 45668715690):
      - F1 on the frozen set rose from 0.8870 to 0.8952 (0.887023 → 0.895207), and the sanity

@@ -20,8 +20,20 @@
 A rejected batch is retried unchanged by the next round: data and training are deterministic, so
 only new features or parameters can change the outcome.
 
+Round kinds (--kind, F3; src.gate has the criteria):
+- phase_in (default): as above.
+- robustness_baseline: no new families and the batch does not advance (trained on train_fit plus
+  the families already phased in). Refused before training, with the reason in the Actions job
+  summary, when the champion already passes the hyphen-robustness criterion.
+
+Naming: phase-in rounds keep their batch number ("round 1" is always matsnu; each try is an
+attempt: round_1_rejected.json is round 1's first attempt, 26 Nov). The baseline round has no
+number: baseline_<attempt>.json / .md, MLflow run "baseline", branch retrain/baseline-<attempt>.
+latest.json's round counts the phase-in batches done, so a baseline promotion leaves it unchanged;
+round_kind records which kind produced the model.
+
 Needs data/processed/ (python -m src.prepare_data, then python -m src.prepare_retrain).
-Run with: python -m src.retrain [--dry-run]
+Run with: python -m src.retrain [--dry-run] [--kind phase_in|robustness_baseline]
 """
 
 import argparse
@@ -41,7 +53,14 @@ from sklearn.ensemble import HistGradientBoostingClassifier
 
 from src import config
 from src.features import WORDLIST_SHA256, feature_set, model_input
-from src.gate import decide, write_decision
+from src.gate import (
+    BaselineRefusedError,
+    check_kind,
+    decide,
+    refuse_baseline_if_robust,
+    robustness_on,
+    write_decision,
+)
 from src.kaizen_store import prepare_copy, write_back
 from src.m1_snapshot import ARTIFACT_DIR_NAME
 from src.metrics import dga_probability
@@ -181,6 +200,10 @@ def flat_metrics(decision: dict) -> dict[str, float]:
             for name, value in (values or {}).items():
                 if value is not None:
                     metrics[f"{side}_{part}_{name}"] = value
+        robustness = scores.get("hyphen_robustness") or {"by_k": {}}
+        for k, values in robustness["by_k"].items():
+            if values["still_detected"] is not None:
+                metrics[f"{side}_still_detected_k{k}"] = values["still_detected"]
     return metrics
 
 
@@ -249,12 +272,14 @@ def summary_markdown(report: dict) -> str:
     """The gate report as Markdown (the PR body, and the job summary in the workflow)."""
     decision = report["decision"]
     verdict = "**PROMOTE**" if decision["promote"] else "**REJECT**"
+    kind = report.get("kind", "phase_in")
     lines = [
-        f"## Retraining round {report['round']}: {verdict}",
+        f"## {round_title(kind, report['round']).capitalize()}: {verdict}",
         "",
+        f"- Kind: `{kind}`",
         f"- Attempt: `{report.get('attempt', '')}`"
         + (" (dry run)" if report.get("dry_run") else ""),
-        f"- New families: {', '.join(report['new_families'])}",
+        f"- New families: {', '.join(report['new_families']) or 'none'}",
         f"- Earlier families: {', '.join(report['prior_families']) or 'none'}",
         f"- Training rows: {report['training_rows']} (train_fit {report['train_fit_rows']} + "
         f"phase-in pool {report['phase_in_rows']})",
@@ -324,9 +349,21 @@ def attempt_id() -> str:
     return "local-" + datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
 
 
-def report_paths(reports_dir: Path, round_number: int, attempt: str) -> tuple[Path, Path]:
+def round_name(kind: str, round_number: int) -> str:
+    """File and run name of a round: round_<n> for phase_in, baseline for the baseline round."""
+    return "baseline" if kind == "robustness_baseline" else f"round_{round_number}"
+
+
+def round_title(kind: str, round_number: int) -> str:
+    """How PR titles and summaries name a round: "round <n>" or "robustness baseline"."""
+    return "robustness baseline" if kind == "robustness_baseline" else f"round {round_number}"
+
+
+def report_paths(
+    reports_dir: Path, round_number: int, attempt: str, kind: str = "phase_in"
+) -> tuple[Path, Path]:
     """The round report's JSON and Markdown files for one attempt."""
-    stem = f"round_{round_number}_{attempt}"
+    stem = f"{round_name(kind, round_number)}_{attempt}"
     return reports_dir / f"{stem}.json", reports_dir / f"{stem}.md"
 
 
@@ -345,6 +382,7 @@ def promote(
     run_id: str,
     info: ModelInfo | None = None,
     selection: dict | None = None,
+    kind: str = "phase_in",
 ) -> dict:
     """Save the model next to latest.json, delete the old model file, write latest.json.
 
@@ -377,6 +415,7 @@ def promote(
         "wordlist_sha256": WORDLIST_SHA256,
         "feature_names": list(info.feature_names),
         "round": round_number,
+        "round_kind": kind,
         "phased_in_families": phased_in,
         "eval_frozen_sha256": decision["eval_frozen"]["sha256"],
         "gate_metrics": {
@@ -409,6 +448,7 @@ def run_round(
     kaizen_work_dir: Path = config.KAIZEN_WORK_DIR,
     write_kaizen_store: bool = False,
     attempt: str | None = None,
+    kind: str = "phase_in",
 ) -> dict | None:
     """Run one round. Returns the round report, or None when every batch is phased in.
 
@@ -416,28 +456,44 @@ def run_round(
     logged into a fresh relocated copy of that committed store (kaizen_work_dir). The copy is
     written back only when write_kaizen_store is set and this is not a dry run, so the round's run
     is appended to the store. Otherwise tracking_uri (default: the local store) is used.
-    The round report is written as round_<n>_<attempt>.json / .md and never overwrites an earlier
-    one, so a batch retried under the same round number keeps every earlier record.
+    The round report is written as round_<n>_<attempt>.json / .md (baseline_<attempt> for the
+    robustness baseline) and never overwrites an earlier one, so a batch retried under the same
+    round number keeps every earlier record.
+    kind: "phase_in" or "robustness_baseline" (no new families, the batch does not advance; raises
+    BaselineRefusedError before training when the champion already passes criterion 7).
     """
+    check_kind(kind)
     attempt = attempt or attempt_id()
     pointer_path = production_dir / "latest.json"
     pointer = read_pointer(pointer_path)
     previous_round = int(pointer.get("round", 0))
     prior = list(pointer.get("phased_in_families", []))
-    batch = next_batch(prior)
-    if batch is None:
-        print(f"Every batch is phased in ({prior}): nothing to retrain.")
-        return None
-    round_number = previous_round + 1
-    print(f"Round {round_number}: phasing in {batch} (earlier: {prior or 'none'})")
+    if kind == "robustness_baseline":
+        batch: list[str] = []
+        round_number = previous_round  # phase-in batches done: a baseline does not advance it
+        print(f"Robustness baseline round (phased-in families: {prior or 'none'})")
+    else:
+        batch = next_batch(prior)
+        if batch is None:
+            print(f"Every batch is phased in ({prior}): nothing to retrain.")
+            return None
+        round_number = previous_round + 1
+        print(f"Round {round_number}: phasing in {batch} (earlier: {prior or 'none'})")
 
     parts = load_parts(processed_dir)
     families = prior + batch
     rows = training_rows(parts["train_fit"], parts["phase_in_pool"], families)
     params = dict(config.HGB_PARAMS if hgb_params is None else hgb_params)
     champion, champion_meta = load_model(pointer_path)
+    if kind == "robustness_baseline":
+        # Refused before any training or MLflow run: the larger seen-F1 tolerance may only buy
+        # robustness, once.
+        champion_robustness = robustness_on(
+            champion, model_info(champion_meta), parts["eval_frozen"]
+        )
+        refuse_baseline_if_robust({"hyphen_robustness": champion_robustness})
 
-    json_path, md_path = report_paths(reports_dir, round_number, attempt)
+    json_path, md_path = report_paths(reports_dir, round_number, attempt, kind)
     for path in (json_path, md_path):
         if path.exists():
             raise FileExistsError(f"{path} exists: an earlier record is never overwritten")
@@ -453,7 +509,7 @@ def run_round(
     print(f"MLflow store: {tracking_uri}")
     setup_mlflow(tracking_uri, artifact_dir, config.MLFLOW_KAIZEN_EXPERIMENT_NAME)
 
-    with mlflow.start_run(run_name=f"round_{round_number}") as run:
+    with mlflow.start_run(run_name=round_name(kind, round_number)) as run:
         start = time.perf_counter()
         challenger = fit_challenger(rows, params)
         train_time = time.perf_counter() - start
@@ -468,14 +524,18 @@ def run_round(
             expected_sha256,
             champion_info=model_info(champion_meta),
             challenger_info=info,
+            kind=kind,
         )
 
-        mlflow.set_tags({"model_type": config.RETRAIN_MODEL_TYPE, "round": str(round_number)})
+        mlflow.set_tags(
+            {"model_type": config.RETRAIN_MODEL_TYPE, "round": str(round_number), "kind": kind}
+        )
         mlflow.log_params(
             {
                 **params,
                 "model_type": config.RETRAIN_MODEL_TYPE,
                 "round": round_number,
+                "kind": kind,
                 "new_families": json.dumps(batch),
                 "prior_families": json.dumps(prior),
                 "champion_version": champion_meta["version"],
@@ -511,6 +571,7 @@ def run_round(
     applied = decision["promote"] and not dry_run
     report = {
         "round": round_number,
+        "kind": kind,
         "attempt": attempt,
         "new_families": batch,
         "prior_families": prior,
@@ -539,6 +600,7 @@ def run_round(
             run_id,
             info=info,
             selection=selection,
+            kind=kind,
         )
         report["model"] = {k: latest[k] for k in ("version", "sha256", "path")}
         production_report = build_production_report(pointer_path, [(label, tracking_uri)])
@@ -565,12 +627,26 @@ def write_github_outputs(report: dict | None, reports_dir: Path) -> None:
     output = os.environ.get("GITHUB_OUTPUT")
     if not output:
         return
-    values = {"promoted": "false", "round": "", "attempt": "", "summary": "", "report": ""}
+    values = {
+        "promoted": "false",
+        "round": "",
+        "kind": "",
+        "name": "",
+        "title": "",
+        "attempt": "",
+        "summary": "",
+        "report": "",
+    }
     if report is not None:
-        json_path, md_path = report_paths(reports_dir, report["round"], report["attempt"])
+        kind = report.get("kind", "phase_in")
+        json_path, md_path = report_paths(reports_dir, report["round"], report["attempt"], kind)
         values = {
             "promoted": "true" if report["applied"] else "false",
             "round": str(report["round"]),
+            "kind": kind,
+            # branch retrain/<name>-<attempt>; PR title "retrain: <title> ..."
+            "name": round_name(kind, report["round"]).replace("_", "-"),
+            "title": round_title(kind, report["round"]),
             "attempt": report["attempt"],
             "summary": md_path.as_posix(),
             "report": json_path.as_posix(),
@@ -594,17 +670,38 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="append this real round's run to mlflow_kaizen/ (always done in GitHub Actions; "
         "local runs leave it unchanged without this flag)",
     )
+    parser.add_argument(
+        "--kind",
+        choices=config.ROUND_KINDS,
+        default="phase_in",
+        help="phase_in: add the next batch (default); robustness_baseline: no new families, "
+        "allowed once, while the champion fails the hyphen-robustness criterion",
+    )
     return parser.parse_args(argv)
+
+
+def write_step_summary(text: str) -> None:
+    """Append to the Actions job summary (only when $GITHUB_STEP_SUMMARY is set)."""
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as f:
+            f.write(text)
 
 
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
     in_actions = os.environ.get("GITHUB_ACTIONS") == "true"
-    report = run_round(
-        dry_run=args.dry_run,
-        kaizen_store_dir=config.KAIZEN_STORE_DIR,
-        write_kaizen_store=not args.dry_run and (in_actions or args.write_kaizen_store),
-    )
+    try:
+        report = run_round(
+            dry_run=args.dry_run,
+            kaizen_store_dir=config.KAIZEN_STORE_DIR,
+            write_kaizen_store=not args.dry_run and (in_actions or args.write_kaizen_store),
+            kind=args.kind,
+        )
+    except BaselineRefusedError as exc:
+        # A refused baseline round explains itself in the job summary; no report, no PR.
+        write_step_summary(f"## Robustness baseline refused\n\n{exc}\n")
+        raise SystemExit(f"error: {exc}") from None
     write_github_outputs(report, config.RETRAIN_REPORTS_DIR)
 
 

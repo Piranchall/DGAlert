@@ -614,7 +614,7 @@ def test_config_declares_the_threshold_mode_and_target() -> None:
     assert set(config.RETRAIN_THRESHOLD_MODES) == {"fixed", "target_fpr"}
 
 
-def test_fixed_mode_keeps_the_threshold_and_never_reads_validation(
+def test_fixed_mode_never_chooses_the_threshold_from_validation(
     tmp_path: Path,
     processed: Path,
     production: Path,
@@ -622,10 +622,12 @@ def test_fixed_mode_keeps_the_threshold_and_never_reads_validation(
     eval_hash: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # Since F5 every mode reads validation for the drift reference; fixed mode still never uses it
+    # to choose the threshold.
     def refuse(*args, **kwargs):
-        raise AssertionError("fixed mode must not read the validation split")
+        raise AssertionError("fixed mode must not choose the threshold from validation")
 
-    monkeypatch.setattr(retrain, "load_validation", refuse)
+    monkeypatch.setattr(retrain, "choose_threshold", refuse)
     report = round_in(tmp_path, processed, production, store, eval_hash, dry_run=True)
     assert report["threshold_selection"] == {
         "mode": "fixed",
@@ -867,3 +869,48 @@ def test_round_report_shows_and_logs_the_bootstrap_intervals(
 
 def test_decisions_written_before_f4_still_render() -> None:
     assert retrain.bootstrap_lines({"metrics": {}}) == []
+
+
+# ---------------------------------------------------------------------------
+# Drift reference (F5)
+# ---------------------------------------------------------------------------
+
+
+def test_every_challenger_gets_a_drift_reference_from_validation_benign_rows(
+    tmp_path: Path,
+    processed: Path,
+    production: Path,
+    store: dict,
+    eval_hash: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    force_verdict(monkeypatch, promote=True)
+    report = round_in(tmp_path, processed, production, store, eval_hash)
+    reference = report["challenger_drift_reference"]
+    validation = pd.read_parquet(processed / config.VALIDATION_PATH.name)
+    benign = validation[validation["label"] == "benign"]
+    model, latest = load_model(production / "latest.json")
+    p = dga_probability(model, benign, "v1")
+    assert reference["rows"] == len(benign)
+    assert reference["source"] == "validation split, benign rows"
+    assert len(reference["histogram"]) == config.DRIFT_BINS
+    assert sum(reference["histogram"]) == pytest.approx(1.0, abs=1e-3)
+    assert reference["flag_rate"] == round(float((p >= 0.5).mean()), 4)
+    assert (reference["feature_version"], reference["threshold"]) == ("v1", 0.5)
+    assert latest["drift_reference"] == reference  # stored with the promoted model
+
+
+def test_a_rejected_challenger_still_records_its_reference(
+    tmp_path: Path,
+    processed: Path,
+    production: Path,
+    store: dict,
+    eval_hash: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    force_verdict(monkeypatch, promote=False)
+    before = (production / "latest.json").read_text(encoding="utf-8")
+    report = round_in(tmp_path, processed, production, store, eval_hash)
+    assert report["challenger_drift_reference"]["rows"] > 0
+    assert (production / "latest.json").read_text(encoding="utf-8") == before

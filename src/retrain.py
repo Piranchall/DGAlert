@@ -52,6 +52,7 @@ import sklearn
 from sklearn.ensemble import HistGradientBoostingClassifier
 
 from src import config
+from src.drift import drift_reference
 from src.features import WORDLIST_SHA256, feature_set, model_input
 from src.gate import (
     BaselineRefusedError,
@@ -124,7 +125,10 @@ def challenger_info(threshold: float | None = None) -> ModelInfo:
 
 
 def load_validation(processed_dir: Path) -> pd.DataFrame:
-    """The validation split from src.prepare_retrain (only "target_fpr" mode reads it)."""
+    """The validation split from src.prepare_retrain.
+
+    Used for the threshold in "target_fpr" mode and for the drift reference in every mode.
+    """
     file = processed_dir / config.VALIDATION_PATH.name
     if not file.exists():
         raise FileNotFoundError(f"{file} is missing: run python -m src.prepare_retrain first")
@@ -134,7 +138,7 @@ def load_validation(processed_dir: Path) -> pd.DataFrame:
 def challenger_scoring(model: Any, processed_dir: Path) -> tuple[ModelInfo, dict[str, Any]]:
     """The challenger's feature version and threshold, and how the threshold was set.
 
-    "fixed": config.RETRAIN_THRESHOLD, and the validation split is not read. "target_fpr": the
+    "fixed": config.RETRAIN_THRESHOLD, never chosen from the validation split. "target_fpr": the
     threshold from src.thresholds.choose_threshold on the P(dga) of the validation split's benign
     rows, at config.TARGET_FPR. Only the challenger is tuned; the champion is always scored with
     the threshold recorded in its own latest.json.
@@ -426,8 +430,12 @@ def promote(
     info: ModelInfo | None = None,
     selection: dict | None = None,
     kind: str = "phase_in",
+    drift_reference: dict | None = None,
 ) -> dict:
     """Save the model next to latest.json, delete the old model file, write latest.json.
+
+    drift_reference: the challenger's /stats drift reference (src.drift; F5), from the validation
+    split's benign rows, which retrained models never train on.
 
     info / selection: the challenger's scoring and how its threshold was set (challenger_scoring);
     by default the "fixed" mode's.
@@ -459,6 +467,7 @@ def promote(
         "feature_names": list(info.feature_names),
         "round": round_number,
         "round_kind": kind,
+        "drift_reference": drift_reference,
         "phased_in_families": phased_in,
         "eval_frozen_sha256": decision["eval_frozen"]["sha256"],
         "gate_metrics": {
@@ -558,6 +567,8 @@ def run_round(
         train_time = time.perf_counter() - start
         # The threshold is fixed here, before the gate sees the frozen eval set.
         info, selection = challenger_scoring(challenger, processed_dir)
+        # /stats drift reference (F5): validation benign rows, out-of-sample for train_fit models.
+        challenger_reference = drift_reference(challenger, info, load_validation(processed_dir))
         gate_start = time.perf_counter()
         decision = decide(
             champion,
@@ -635,6 +646,7 @@ def run_round(
         "train_fit_rows": len(parts["train_fit"]),
         "phase_in_rows": len(rows) - len(parts["train_fit"]),
         "threshold_selection": selection,
+        "challenger_drift_reference": challenger_reference,
         "mlflow_run_id": run_id,
         "mlflow_experiment": config.MLFLOW_KAIZEN_EXPERIMENT_NAME,
         "decision": decision,
@@ -651,6 +663,7 @@ def run_round(
             info=info,
             selection=selection,
             kind=kind,
+            drift_reference=challenger_reference,
         )
         report["model"] = {k: latest[k] for k in ("version", "sha256", "path")}
         production_report = build_production_report(pointer_path, [(label, tracking_uri)])

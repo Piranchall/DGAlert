@@ -1,0 +1,374 @@
+{
+  "source": "committed reports/retrain/*.json (frozen eval set; challenger of every real round)",
+  "m1_model": "20261105_062411",
+  "production_model": "20261201_171838",
+  "rounds": [
+    {
+      "report": "round_1_rejected.json",
+      "label": "round 1 (matsnu), 26 Nov, rejected",
+      "kind": "phase_in",
+      "attempt": null,
+      "new_families": [
+        "matsnu"
+      ],
+      "prior_families": [],
+      "decision": "REJECT",
+      "failed": [
+        "false_positive_rate"
+      ],
+      "champion": "20261105_062411",
+      "promoted_model": null,
+      "production_after": "20261105_062411",
+      "seen_f1": 0.885,
+      "false_positive_rate": 0.1235,
+      "new_family_recall": 0.8727,
+      "still_detected": null,
+      "threshold": 0.5,
+      "feature_version": "v1"
+    },
+    {
+      "report": "baseline_run46674015899.json",
+      "label": "robustness baseline, 1 Dec",
+      "kind": "robustness_baseline",
+      "attempt": "run46674015899",
+      "new_families": [],
+      "prior_families": [],
+      "decision": "PROMOTE",
+      "failed": [],
+      "champion": "20261105_062411",
+      "promoted_model": "20261201_150226",
+      "production_after": "20261201_150226",
+      "seen_f1": 0.8754,
+      "false_positive_rate": 0.0916,
+      "new_family_recall": null,
+      "still_detected": {
+        "1": 1.0,
+        "2": 1.0,
+        "3": 1.0
+      },
+      "threshold": 0.559,
+      "feature_version": "v2"
+    },
+    {
+      "report": "round_1_run46692156049.json",
+      "label": "round 1 (matsnu), 1 Dec",
+      "kind": "phase_in",
+      "attempt": "run46692156049",
+      "new_families": [
+        "matsnu"
+      ],
+      "prior_families": [],
+      "decision": "PROMOTE",
+      "failed": [],
+      "champion": "20261201_150226",
+      "promoted_model": "20261201_163259",
+      "production_after": "20261201_163259",
+      "seen_f1": 0.8718,
+      "false_positive_rate": 0.0926,
+      "new_family_recall": 0.6757,
+      "still_detected": {
+        "1": 1.0,
+        "2": 1.0,
+        "3": 1.0
+      },
+      "threshold": 0.58945,
+      "feature_version": "v2"
+    },
+    {
+      "report": "round_2_run46696921996.json",
+      "label": "round 2 (nymaim, simda), 1 Dec",
+      "kind": "phase_in",
+      "attempt": "run46696921996",
+      "new_families": [
+        "nymaim",
+        "simda"
+      ],
+      "prior_families": [
+        "matsnu"
+      ],
+      "decision": "PROMOTE",
+      "failed": [],
+      "champion": "20261201_163259",
+      "promoted_model": "20261201_165628",
+      "production_after": "20261201_165628",
+      "seen_f1": 0.8664,
+      "false_positive_rate": 0.0949,
+      "new_family_recall": 0.6078,
+      "still_detected": {
+        "1": 1.0,
+        "2": 1.0,
+        "3": 1.0
+      },
+      "threshold": 0.622,
+      "feature_version": "v2"
+    },
+    {
+      "report": "round_3_run46701309508.json",
+      "label": "round 3 (dyre, shiotob), 1 Dec",
+      "kind": "phase_in",
+      "attempt": "run46701309508",
+      "new_families": [
+        "dyre",
+        "shiotob"
+      ],
+      "prior_families": [
+        "matsnu",
+        "nymaim",
+        "simda"
+      ],
+      "decision": "PROMOTE",
+      "failed": [],
+      "champion": "20261201_165628",
+      "promoted_model": "20261201_171838",
+      "production_after": "20261201_171838",
+      "seen_f1": 0.8653,
+      "false_positive_rate": 0.097,
+      "new_family_recall": 0.9872,
+      "still_detected": {
+        "1": 1.0,
+        "2": 1.0,
+        "3": 1.0
+      },
+      "threshold": 0.621,
+      "feature_version": "v2"
+    }
+  ],
+  "columns": [
+    {
+      "label": "M1",
+      "model": "20261105_062411",
+      "rejected": false
+    },
+    {
+      "label": "round 1 (matsnu), 26 Nov, rejected",
+      "model": null,
+      "rejected": true
+    },
+    {
+      "label": "robustness baseline, 1 Dec",
+      "model": "20261201_150226",
+      "rejected": false
+    },
+    {
+      "label": "round 1 (matsnu), 1 Dec",
+      "model": "20261201_163259",
+      "rejected": false
+    },
+    {
+      "label": "round 2 (nymaim, simda), 1 Dec",
+      "model": "20261201_165628",
+      "rejected": false
+    },
+    {
+      "label": "round 3 (dyre, shiotob), 1 Dec",
+      "model": "20261201_171838",
+      "rejected": false
+    }
+  ],
+  "families": [
+    {
+      "family": "matsnu",
+      "group": "phase_in",
+      "phased_in_by": "round 1 (matsnu), 1 Dec",
+      "recall": [
+        0.056,
+        0.8727,
+        0.1935,
+        0.6757,
+        0.8014,
+        0.7997
+      ]
+    },
+    {
+      "family": "nymaim",
+      "group": "phase_in",
+      "phased_in_by": "round 2 (nymaim, simda), 1 Dec",
+      "recall": [
+        0.2053,
+        0.5189,
+        0.2069,
+        0.3235,
+        0.4943,
+        0.4795
+      ]
+    },
+    {
+      "family": "simda",
+      "group": "phase_in",
+      "phased_in_by": "round 2 (nymaim, simda), 1 Dec",
+      "recall": [
+        0.4288,
+        0.4411,
+        0.4007,
+        0.3849,
+        0.7294,
+        0.7223
+      ]
+    },
+    {
+      "family": "dyre",
+      "group": "phase_in",
+      "phased_in_by": "round 3 (dyre, shiotob), 1 Dec",
+      "recall": [
+        0.6446,
+        0.4604,
+        0.4653,
+        0.433,
+        0.4394,
+        1.0
+      ]
+    },
+    {
+      "family": "shiotob",
+      "group": "phase_in",
+      "phased_in_by": "round 3 (dyre, shiotob), 1 Dec",
+      "recall": [
+        0.7238,
+        0.6952,
+        0.6873,
+        0.6762,
+        0.6746,
+        0.9746
+      ]
+    },
+    {
+      "family": "banjori",
+      "group": "control",
+      "phased_in_by": null,
+      "recall": [
+        1.0,
+        0.992,
+        0.9952,
+        0.9486,
+        0.9181,
+        0.9021
+      ]
+    },
+    {
+      "family": "murofet_v1",
+      "group": "control",
+      "phased_in_by": null,
+      "recall": [
+        1.0,
+        0.9984,
+        0.9968,
+        0.9952,
+        0.9952,
+        0.9952
+      ]
+    },
+    {
+      "family": "murofet_v2",
+      "group": "control",
+      "phased_in_by": null,
+      "recall": [
+        0.9966,
+        0.9966,
+        0.9949,
+        0.9932,
+        0.9949,
+        0.9949
+      ]
+    },
+    {
+      "family": "murofet_v3",
+      "group": "control",
+      "phased_in_by": null,
+      "recall": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "family": "necurs",
+      "group": "control",
+      "phased_in_by": null,
+      "recall": [
+        0.9809,
+        0.9826,
+        0.9704,
+        0.967,
+        0.9635,
+        0.9617
+      ]
+    },
+    {
+      "family": "padcrypt",
+      "group": "control",
+      "phased_in_by": null,
+      "recall": [
+        0.9984,
+        0.9968,
+        0.9823,
+        0.9823,
+        0.9759,
+        0.9759
+      ]
+    },
+    {
+      "family": "qakbot",
+      "group": "control",
+      "phased_in_by": null,
+      "recall": [
+        0.9919,
+        0.9919,
+        0.9887,
+        0.9871,
+        0.9855,
+        0.9871
+      ]
+    },
+    {
+      "family": "sisron",
+      "group": "control",
+      "phased_in_by": null,
+      "recall": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "family": "tinba",
+      "group": "control",
+      "phased_in_by": null,
+      "recall": [
+        0.9932,
+        0.9914,
+        0.9897,
+        0.9897,
+        0.9863,
+        0.9897
+      ]
+    }
+  ],
+  "control_pooled": {
+    "families": [
+      "banjori",
+      "murofet_v1",
+      "murofet_v2",
+      "murofet_v3",
+      "necurs",
+      "padcrypt",
+      "qakbot",
+      "sisron",
+      "tinba"
+    ],
+    "rows": 5411,
+    "recall": [
+      0.9957,
+      0.9945,
+      0.9909,
+      0.9847,
+      0.9797,
+      0.9782
+    ]
+  }
+}

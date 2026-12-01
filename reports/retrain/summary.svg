@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540" role="img" aria-labelledby="title desc" font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+<title id="title">Recall per held-out family across retraining rounds</title>
+<desc id="desc">Frozen eval set recall of the M1 model and of each real round's challenger, for the phase-in families and the control families pooled. Table view: summary.md.</desc>
+<style>
+:root{--surface:#ffffff;--text:#191919;--text2:#666666;--grid:#e6e6e6;--control:#8c8c8c;--s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#ee7fac;}
+@media (prefers-color-scheme: dark){:root{--surface:#191919;--text:#efefef;--text2:#9c9c9c;--grid:#333333;--control:#8a8a8a;--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;}}
+.t{fill:var(--text)} .t2{fill:var(--text2)} .grid{stroke:var(--grid);stroke-width:1}
+.line{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+</style>
+<rect width="960" height="540" fill="var(--surface)"/>
+<text x="64" y="34" class="t" font-size="20" font-weight="600">Recall per held-out family across retraining rounds</text>
+<text x="64" y="56" class="t2" font-size="13">Frozen eval set. Lines join the models that went live; hollow markers are challengers the gate rejected.</text>
+<line x1="64.0" y1="82" x2="82.0" y2="82" stroke="var(--s1)" stroke-width="2" stroke-linecap="round"/>
+<text x="88.0" y="86" class="t2" font-size="12">matsnu</text>
+<line x1="153.2" y1="82" x2="171.2" y2="82" stroke="var(--s2)" stroke-width="2" stroke-linecap="round"/>
+<text x="177.2" y="86" class="t2" font-size="12">nymaim</text>
+<line x1="242.4" y1="82" x2="260.4" y2="82" stroke="var(--s3)" stroke-width="2" stroke-linecap="round"/>
+<text x="266.4" y="86" class="t2" font-size="12">simda</text>
+<line x1="324.4" y1="82" x2="342.4" y2="82" stroke="var(--s4)" stroke-width="2" stroke-linecap="round"/>
+<text x="348.4" y="86" class="t2" font-size="12">dyre</text>
+<line x1="399.2" y1="82" x2="417.2" y2="82" stroke="var(--s5)" stroke-width="2" stroke-linecap="round"/>
+<text x="423.2" y="86" class="t2" font-size="12">shiotob</text>
+<line x1="495.6" y1="82" x2="513.6" y2="82" stroke="var(--control)" stroke-width="2" stroke-linecap="round"/>
+<text x="519.6" y="86" class="t2" font-size="12">control families (pooled)</text>
+<line x1="64" y1="456.0" x2="936" y2="456.0" class="grid"/>
+<text x="56" y="460.0" class="t2" font-size="12" text-anchor="end">0.00</text>
+<line x1="64" y1="370.0" x2="936" y2="370.0" class="grid"/>
+<text x="56" y="374.0" class="t2" font-size="12" text-anchor="end">0.25</text>
+<line x1="64" y1="284.0" x2="936" y2="284.0" class="grid"/>
+<text x="56" y="288.0" class="t2" font-size="12" text-anchor="end">0.50</text>
+<line x1="64" y1="198.0" x2="936" y2="198.0" class="grid"/>
+<text x="56" y="202.0" class="t2" font-size="12" text-anchor="end">0.75</text>
+<line x1="64" y1="112.0" x2="936" y2="112.0" class="grid"/>
+<text x="56" y="116.0" class="t2" font-size="12" text-anchor="end">1.00</text>
+<text x="144.0" y="478" class="t" font-size="12" text-anchor="middle">M1</text>
+<text x="286.4" y="478" class="t" font-size="12" text-anchor="middle">round 1 (matsnu)</text>
+<text x="286.4" y="494" class="t2" font-size="11" text-anchor="middle">26 Nov, rejected</text>
+<text x="428.8" y="478" class="t" font-size="12" text-anchor="middle">robustness baseline</text>
+<text x="428.8" y="494" class="t2" font-size="11" text-anchor="middle">1 Dec</text>
+<text x="571.2" y="478" class="t" font-size="12" text-anchor="middle">round 1 (matsnu)</text>
+<text x="571.2" y="494" class="t2" font-size="11" text-anchor="middle">1 Dec</text>
+<text x="713.6" y="478" class="t" font-size="12" text-anchor="middle">round 2 (nymaim, simda)</text>
+<text x="713.6" y="494" class="t2" font-size="11" text-anchor="middle">1 Dec</text>
+<text x="856.0" y="478" class="t" font-size="12" text-anchor="middle">round 3 (dyre, shiotob)</text>
+<text x="856.0" y="494" class="t2" font-size="11" text-anchor="middle">1 Dec</text>
+<polyline class="line" data-series="control families (pooled)" stroke="var(--control)" points="144.0,113.5 428.8,115.1 571.2,117.3 713.6,119.0 856.0,119.5"/>
+<circle cx="144.0" cy="113.5" r="4" fill="var(--control)" stroke="var(--surface)" stroke-width="2"><title>control families (pooled), M1: 0.9957</title></circle>
+<circle cx="286.4" cy="113.9" r="4" fill="var(--surface)" stroke="var(--control)" stroke-width="2"><title>control families (pooled), round 1 (matsnu), 26 Nov, rejected: 0.9945</title></circle>
+<circle cx="428.8" cy="115.1" r="4" fill="var(--control)" stroke="var(--surface)" stroke-width="2"><title>control families (pooled), robustness baseline, 1 Dec: 0.9909</title></circle>
+<circle cx="571.2" cy="117.3" r="4" fill="var(--control)" stroke="var(--surface)" stroke-width="2"><title>control families (pooled), round 1 (matsnu), 1 Dec: 0.9847</title></circle>
+<circle cx="713.6" cy="119.0" r="4" fill="var(--control)" stroke="var(--surface)" stroke-width="2"><title>control families (pooled), round 2 (nymaim, simda), 1 Dec: 0.9797</title></circle>
+<circle cx="856.0" cy="119.5" r="4" fill="var(--control)" stroke="var(--surface)" stroke-width="2"><title>control families (pooled), round 3 (dyre, shiotob), 1 Dec: 0.9782</title></circle>
+<polyline class="line" data-series="matsnu" stroke="var(--s1)" points="144.0,436.7 428.8,389.4 571.2,223.6 713.6,180.3 856.0,180.9"/>
+<circle cx="144.0" cy="436.7" r="4" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"><title>matsnu, M1: 0.0560</title></circle>
+<circle cx="286.4" cy="155.8" r="4" fill="var(--surface)" stroke="var(--s1)" stroke-width="2"><title>matsnu, round 1 (matsnu), 26 Nov, rejected: 0.8727</title></circle>
+<circle cx="428.8" cy="389.4" r="4" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"><title>matsnu, robustness baseline, 1 Dec: 0.1935</title></circle>
+<circle cx="571.2" cy="223.6" r="4" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"><title>matsnu, round 1 (matsnu), 1 Dec: 0.6757</title></circle>
+<circle cx="713.6" cy="180.3" r="4" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"><title>matsnu, round 2 (nymaim, simda), 1 Dec: 0.8014</title></circle>
+<circle cx="856.0" cy="180.9" r="4" fill="var(--s1)" stroke="var(--surface)" stroke-width="2"><title>matsnu, round 3 (dyre, shiotob), 1 Dec: 0.7997</title></circle>
+<polyline class="line" data-series="nymaim" stroke="var(--s2)" points="144.0,385.4 428.8,384.8 571.2,344.7 713.6,286.0 856.0,291.1"/>
+<circle cx="144.0" cy="385.4" r="4" fill="var(--s2)" stroke="var(--surface)" stroke-width="2"><title>nymaim, M1: 0.2053</title></circle>
+<circle cx="286.4" cy="277.5" r="4" fill="var(--surface)" stroke="var(--s2)" stroke-width="2"><title>nymaim, round 1 (matsnu), 26 Nov, rejected: 0.5189</title></circle>
+<circle cx="428.8" cy="384.8" r="4" fill="var(--s2)" stroke="var(--surface)" stroke-width="2"><title>nymaim, robustness baseline, 1 Dec: 0.2069</title></circle>
+<circle cx="571.2" cy="344.7" r="4" fill="var(--s2)" stroke="var(--surface)" stroke-width="2"><title>nymaim, round 1 (matsnu), 1 Dec: 0.3235</title></circle>
+<circle cx="713.6" cy="286.0" r="4" fill="var(--s2)" stroke="var(--surface)" stroke-width="2"><title>nymaim, round 2 (nymaim, simda), 1 Dec: 0.4943</title></circle>
+<circle cx="856.0" cy="291.1" r="4" fill="var(--s2)" stroke="var(--surface)" stroke-width="2"><title>nymaim, round 3 (dyre, shiotob), 1 Dec: 0.4795</title></circle>
+<polyline class="line" data-series="simda" stroke="var(--s3)" points="144.0,308.5 428.8,318.2 571.2,323.6 713.6,205.1 856.0,207.5"/>
+<circle cx="144.0" cy="308.5" r="4" fill="var(--s3)" stroke="var(--surface)" stroke-width="2"><title>simda, M1: 0.4288</title></circle>
+<circle cx="286.4" cy="304.3" r="4" fill="var(--surface)" stroke="var(--s3)" stroke-width="2"><title>simda, round 1 (matsnu), 26 Nov, rejected: 0.4411</title></circle>
+<circle cx="428.8" cy="318.2" r="4" fill="var(--s3)" stroke="var(--surface)" stroke-width="2"><title>simda, robustness baseline, 1 Dec: 0.4007</title></circle>
+<circle cx="571.2" cy="323.6" r="4" fill="var(--s3)" stroke="var(--surface)" stroke-width="2"><title>simda, round 1 (matsnu), 1 Dec: 0.3849</title></circle>
+<circle cx="713.6" cy="205.1" r="4" fill="var(--s3)" stroke="var(--surface)" stroke-width="2"><title>simda, round 2 (nymaim, simda), 1 Dec: 0.7294</title></circle>
+<circle cx="856.0" cy="207.5" r="4" fill="var(--s3)" stroke="var(--surface)" stroke-width="2"><title>simda, round 3 (dyre, shiotob), 1 Dec: 0.7223</title></circle>
+<polyline class="line" data-series="dyre" stroke="var(--s4)" points="144.0,234.3 428.8,295.9 571.2,307.0 713.6,304.8 856.0,112.0"/>
+<circle cx="144.0" cy="234.3" r="4" fill="var(--s4)" stroke="var(--surface)" stroke-width="2"><title>dyre, M1: 0.6446</title></circle>
+<circle cx="286.4" cy="297.6" r="4" fill="var(--surface)" stroke="var(--s4)" stroke-width="2"><title>dyre, round 1 (matsnu), 26 Nov, rejected: 0.4604</title></circle>
+<circle cx="428.8" cy="295.9" r="4" fill="var(--s4)" stroke="var(--surface)" stroke-width="2"><title>dyre, robustness baseline, 1 Dec: 0.4653</title></circle>
+<circle cx="571.2" cy="307.0" r="4" fill="var(--s4)" stroke="var(--surface)" stroke-width="2"><title>dyre, round 1 (matsnu), 1 Dec: 0.4330</title></circle>
+<circle cx="713.6" cy="304.8" r="4" fill="var(--s4)" stroke="var(--surface)" stroke-width="2"><title>dyre, round 2 (nymaim, simda), 1 Dec: 0.4394</title></circle>
+<circle cx="856.0" cy="112.0" r="4" fill="var(--s4)" stroke="var(--surface)" stroke-width="2"><title>dyre, round 3 (dyre, shiotob), 1 Dec: 1.0000</title></circle>
+<polyline class="line" data-series="shiotob" stroke="var(--s5)" points="144.0,207.0 428.8,219.6 571.2,223.4 713.6,223.9 856.0,120.7"/>
+<circle cx="144.0" cy="207.0" r="4" fill="var(--s5)" stroke="var(--surface)" stroke-width="2"><title>shiotob, M1: 0.7238</title></circle>
+<circle cx="286.4" cy="216.9" r="4" fill="var(--surface)" stroke="var(--s5)" stroke-width="2"><title>shiotob, round 1 (matsnu), 26 Nov, rejected: 0.6952</title></circle>
+<circle cx="428.8" cy="219.6" r="4" fill="var(--s5)" stroke="var(--surface)" stroke-width="2"><title>shiotob, robustness baseline, 1 Dec: 0.6873</title></circle>
+<circle cx="571.2" cy="223.4" r="4" fill="var(--s5)" stroke="var(--surface)" stroke-width="2"><title>shiotob, round 1 (matsnu), 1 Dec: 0.6762</title></circle>
+<circle cx="713.6" cy="223.9" r="4" fill="var(--s5)" stroke="var(--surface)" stroke-width="2"><title>shiotob, round 2 (nymaim, simda), 1 Dec: 0.6746</title></circle>
+<circle cx="856.0" cy="120.7" r="4" fill="var(--s5)" stroke="var(--surface)" stroke-width="2"><title>shiotob, round 3 (dyre, shiotob), 1 Dec: 0.9746</title></circle>
+</svg>

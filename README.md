@@ -818,6 +818,22 @@ Since F6, retraining uses `RETRAIN_FEATURE_VERSION = "v2"` (with `RETRAIN_THRESH
 "target_fpr"`). The served model stays the M1 model (v1, threshold 0.5) until a round promotes a v2
 model.
 
+**False alarms on hyphenated benign domains** are measured after the rounds, for M1 and every
+promoted model, by:
+
+```powershell
+venv\Scripts\python -m scripts.subgroup_fpr   # local only: needs data/processed/; about 2 min
+```
+
+It writes [`reports/final/subgroup_fpr.md`](reports/final/subgroup_fpr.md) and `.json`.
+- **What it measures:** false-positive rate on the frozen set's hyphenated against non-hyphenated
+  benign rows, each model at its own threshold, with bootstrap intervals.
+- **Also:** each model's training class balance and base value, and `/explain` on
+  `wedding-muscle.com`.
+- **And a reproduction of the threshold-only dry run** (v1 + matsnu at a tuned threshold).
+- **Model files:** read-only from git history, each checked against its round report's SHA-256.
+- **Framing:** descriptive, not a gate decision.
+
 ### dyre and the tree models
 
 dyre labels are one letter plus 33 hex characters (`a022b679b3dcd50dda1b4c6633662a3512`), always
@@ -1148,6 +1164,7 @@ On pushes to `main` and `v*` tags, `build` pushes **the image it just tested** t
 | `tests/test_thresholds.py` | `choose_threshold`: hand-computed examples, ties, target 0 and 1, a benign score of 1.0, the rounding fallback, exact `k` for float targets, properties on random scores |
 | `tests/test_retrain_workflow.py` | `retrain.yml`: dry-run defaults, `main` only, permissions, a PR for every real round (promoted or rejected) without duplicates, nothing under `.github/`, token and reviewer; the `kind` choice input passed to `src.retrain`, branch prefix per kind |
 | `tests/test_rounds_summary.py` | `scripts/rounds_summary.py` on synthetic reports in both formats: order (legacy first, then Actions run id), labels, production after each round, per-family and pooled control recall, local attempts and dry runs refused, deterministic outputs, valid SVG with lines only through live models, reads only committed reports; and on the real committed reports |
+| `tests/test_subgroup_fpr.py` | `scripts/subgroup_fpr.py`: hyphen split, subgroup FPR and intervals on a hand example, model files from the commit that added them (read-only git, mocked), a mismatching SHA-256 refused, M1 then the promoted models in order, the committed report consistent with the round reports and its Markdown, the threshold-only dry run reproduced (0.5717 / 0.0944 / 0.7487: passes the six M2 criteria, fails robustness) |
 | `tests/test_kaizen_store.py` | the committed `mlflow_kaizen/` store: round 1 matches its report, relocated copies only, two rounds appended and read back, `src.report` finds a run there, the view command |
 | `tests/test_ablation.py` | the 2 x 2 grid, feature sets, M1 parameters, deterministic report, MLflow runs |
 | `tests/test_metrics.py` | ROC-AUC / PR-AUC on hand-computed examples, per-family scoring, the M1 AUC report and its checks |

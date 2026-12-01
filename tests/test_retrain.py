@@ -844,3 +844,26 @@ def test_criterion_7_values_are_logged_to_mlflow() -> None:
     metrics = retrain.flat_metrics(decision)
     assert metrics["challenger_still_detected_k1"] == 0.97
     assert "challenger_still_detected_k2" not in metrics
+
+
+# ---------------------------------------------------------------------------
+# Bootstrap intervals (F4)
+# ---------------------------------------------------------------------------
+
+
+def test_round_report_shows_and_logs_the_bootstrap_intervals(
+    tmp_path: Path, processed: Path, production: Path, store: dict, eval_hash: str
+) -> None:
+    report = round_in(tmp_path, processed, production, store, eval_hash, dry_run=True)
+    summary = summary_markdown(report)
+    assert "95% bootstrap intervals (1000 paired resamples" in summary
+    assert "| Metric | Champion | Challenger | Difference | Within noise? |" in summary
+    assert "| seen F1 |" in summary and "| new-family recall |" in summary
+    run = mlflow.MlflowClient(store["tracking_uri"]).get_run(report["mlflow_run_id"])
+    difference = report["decision"]["bootstrap"]["metrics"]["seen_f1"]["difference"]
+    assert run.data.metrics["bootstrap_seen_f1_diff_low"] == difference["low"]
+    assert run.data.metrics["gate_time_s"] > 0
+
+
+def test_decisions_written_before_f4_still_render() -> None:
+    assert retrain.bootstrap_lines({"metrics": {}}) == []

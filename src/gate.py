@@ -33,7 +33,10 @@ ROC-AUC and PR-AUC (src.metrics) are reported for both models, overall and for t
 earlier families against all benign rows, but they are not criteria: they show whether a model
 ranks a family correctly independently of the threshold. So are the ROC and PR curve points (about
 100 per curve) with each model's operating point at its own threshold, overall and for the new
-families (metrics.<model>.curves in the decision JSON, for the slides).
+families (metrics.<model>.curves in the decision JSON, for the slides). So are the 95% bootstrap
+intervals of seen F1, false-positive rate and new-family recall for champion, challenger and their
+difference (src.bootstrap: 1000 paired resamples of the frozen eval set, stratified by label;
+decision["bootstrap"]).
 
 All criteria are always evaluated, so a rejection lists every reason. Retraining (S11) promotes
 through decide(); src.train.promote_if_better stays for reproducing Milestone 1.
@@ -47,6 +50,7 @@ import pandas as pd
 from sklearn.metrics import f1_score, precision_score, recall_score
 
 from src import config
+from src.bootstrap import bootstrap_intervals
 from src.features import features_for_domain
 from src.metrics import against_benign, curves, dga_probability, threshold_free
 from src.model_loader import ModelInfo
@@ -134,6 +138,8 @@ def score(
             "overall": curves(y, p, info.threshold),
             "new_families": _new_family_curves(eval_frozen, p, new_families, info.threshold),
         },
+        # Per-row predictions for the bootstrap intervals (F4); never written to the report.
+        "pred": pred.to_numpy() == 1,
     }
 
 
@@ -482,7 +488,24 @@ def decide(
             "champion": _rounded_scores(champion_scores),
             "challenger": _rounded_scores(challenger_scores),
         },
+        # Reported only, never a criterion (F4).
+        "bootstrap": bootstrap_for(eval_frozen, new_families, champion_scores, challenger_scores),
     }
+
+
+def bootstrap_for(
+    eval_frozen: pd.DataFrame,
+    new_families: list[str],
+    champion_scores: dict[str, Any],
+    challenger_scores: dict[str, Any],
+) -> dict[str, Any]:
+    """Paired, label-stratified bootstrap intervals of seen F1, FPR and new-family recall."""
+    is_dga = (eval_frozen["label"] == "dga").to_numpy()
+    seen = (~eval_frozen["family"].isin(config.HELD_OUT_FAMILIES)).to_numpy()
+    new = is_dga & eval_frozen["family"].isin(new_families).to_numpy()
+    return bootstrap_intervals(
+        is_dga, seen, new, champion_scores["pred"], challenger_scores["pred"]
+    )
 
 
 def _scoring(info: ModelInfo) -> dict[str, Any]:

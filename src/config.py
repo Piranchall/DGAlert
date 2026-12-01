@@ -173,6 +173,11 @@ HYPHEN_ROBUSTNESS_KS: tuple[int, ...] = (1, 2, 3)
 # challenger passes it" and allows a seen-F1 drop of up to ROBUSTNESS_BASELINE_MAX_SEEN_F1_DROP.
 # The gate refuses it when the champion already passes criterion 7, so the larger tolerance can
 # only buy robustness, once.
+# Bootstrap intervals in the gate report (src.bootstrap, F4; reported, never a criterion): paired
+# resamples of the frozen eval set, drawn with replacement within each label.
+BOOTSTRAP_RESAMPLES: int = 1000
+BOOTSTRAP_CONFIDENCE: float = 0.95
+BOOTSTRAP_SEED: int = SEED
 ROUND_KINDS: tuple[str, ...] = ("phase_in", "robustness_baseline")
 ROBUSTNESS_BASELINE_MAX_SEEN_F1_DROP: float = 0.02
 # scripts/hyphen_evasion.py --url: labels per k sent to a live service (3 x 50 = 150 requests), so

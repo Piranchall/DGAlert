@@ -437,6 +437,39 @@ use them, and nothing is changed in response to a real round's result.
   threshold), are in `decision.metrics.<model>.curves` for the slides. Reported only, never gated;
   `new_families` is `null` in a round without new families.
 
+**Bootstrap intervals (final phase; reported, never gated).** Several differences between rounds are
+around 0.005, so the gate report gives 95% intervals for seen F1, false-positive rate and new-family
+recall: champion, challenger and their difference (`decision.bootstrap`, `src/bootstrap.py`).
+
+- **How they are made:** 1000 resamples of the frozen eval set (seed 42), drawn with replacement
+  within each label, so every resample has as many benign and DGA rows as the set. Both models are
+  scored on the same resample (paired), and the interval is the 2.5th to 97.5th percentile.
+- **How to read them:** the difference is challenger − champion, the sign of the gate's deltas. It is
+  **within noise** when its interval contains 0. Pairing makes the difference much tighter than the
+  two models' own intervals, because most of a resample's luck is shared by both.
+- **What they do not cover:**
+  - only the frozen eval set is resampled;
+  - training randomness is not included: another seed or another training sample could move a
+    model's numbers;
+  - neither is the variation of a threshold chosen on validation.
+
+  So the real uncertainty of a comparison is larger than these intervals.
+- **Cost:** about 4 s for 1000 resamples of the 46,800 frozen rows (measured locally; logged per
+  round as part of `gate_time_s`).
+
+**Round 1, re-scored with a dry run** (fixed threshold; same point values as
+`round_1_rejected.json`). **None of its three differences is within noise:**
+
+| Metric | Champion | Challenger | Difference | Within noise? |
+|---|---|---|---|---|
+| seen F1 | 0.8891 [0.8858, 0.8923] | 0.8850 [0.8817, 0.8880] | -0.0041 [-0.0057, -0.0024] | no |
+| false-positive rate | 0.1066 [0.1023, 0.1111] | 0.1235 [0.1190, 0.1281] | 0.0169 [0.0142, 0.0196] | no |
+| new-family recall | 0.0560 [0.0380, 0.0745] | 0.8727 [0.8470, 0.8990] | 0.8166 [0.7871, 0.8471] | no |
+
+Even the small seen-F1 drop (−0.0041, within the gate's 0.01) is a real difference on this set, not
+resampling noise. The false-positive rise that rejected the round is 0.0142 even at its lower
+bound, 2.8 times the gate's 0.005 limit.
+
 ### Retraining loop (Milestone 2)
 
 `src/retrain.py` runs one round:
@@ -988,8 +1021,9 @@ On pushes to `main` and `v*` tags, `build` pushes **the image it just tested** t
 | `tests/test_prepare_retrain.py` | hash rule, no shared labels, shares per family, stable membership, M1 counts unchanged, frozen report and hash |
 | `tests/test_train.py` | tiny training run, MLflow runs, `latest.json` promotion, reports, committed store refused |
 | `tests/test_m1_snapshot.py` | snapshot hash unchanged, relocated copy, `reports/` rebuilt equal, production report matches the pointer |
-| `tests/test_gate.py` | promote; reject on each criterion alone; boundaries; earlier-family criterion; AUCs reported but never gated; ROC / PR curve points and operating points, `null` without new families; end to end; criterion 7 pass and fail, seeded sample; baseline promote, reject and refusal; the 0.02 seen-F1 tolerance for the baseline kind only |
-| `tests/test_retrain.py` | batch planning; promotion, rejection and dry run on a small setup; a second round; what a promoted and a rejected real round write to the store; dry and local runs leave it unchanged; records never overwritten; threshold modes (fixed never reads validation, `target_fpr` chooses on validation benign rows only, the champion is never re-tuned); round kinds (baseline adds no families, keeps the round number, `baseline_<attempt>` names, refused before training, refusal in the job summary) |
+| `tests/test_gate.py` | promote; reject on each criterion alone; boundaries; earlier-family criterion; AUCs reported but never gated; ROC / PR curve points and operating points, `null` without new families; end to end; criterion 7 pass and fail, seeded sample; baseline promote, reject and refusal; the 0.02 seen-F1 tolerance for the baseline kind only; bootstrap intervals reported with the gate's point values, never changing a decision, no new-family recall in a baseline round |
+| `tests/test_retrain.py` | batch planning; promotion, rejection and dry run on a small setup; a second round; what a promoted and a rejected real round write to the store; dry and local runs leave it unchanged; records never overwritten; threshold modes (fixed never reads validation, `target_fpr` chooses on validation benign rows only, the champion is never re-tuned); round kinds (baseline adds no families, keeps the round number, `baseline_<attempt>` names, refused before training, refusal in the job summary); the bootstrap table in the round summary and its MLflow metrics |
+| `tests/test_bootstrap.py` | `src/bootstrap.py`: hand-computed point values, zero-width intervals for an always-right model, identical models within noise, label counts kept per resample, weighted metrics equal explicit resampling, seeded, no new-family recall without new families |
 | `tests/test_thresholds.py` | `choose_threshold`: hand-computed examples, ties, target 0 and 1, a benign score of 1.0, the rounding fallback, exact `k` for float targets, properties on random scores |
 | `tests/test_retrain_workflow.py` | `retrain.yml`: dry-run defaults, `main` only, permissions, a PR for every real round (promoted or rejected) without duplicates, nothing under `.github/`, token and reviewer; the `kind` choice input passed to `src.retrain`, branch prefix per kind |
 | `tests/test_kaizen_store.py` | the committed `mlflow_kaizen/` store: round 1 matches its report, relocated copies only, two rounds appended and read back, `src.report` finds a run there, the view command |

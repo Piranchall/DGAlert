@@ -541,3 +541,40 @@ def test_kind_and_families_must_match(new: list[str], kind: str, message: str) -
             kind=kind,
             **BOTH_V1,
         )
+
+
+# ---------------------------------------------------------------------------
+# Bootstrap intervals (F4, reported only)
+# ---------------------------------------------------------------------------
+
+
+def test_bootstrap_intervals_are_reported_with_the_gates_point_values() -> None:
+    decision = run(model(new_tp=50))
+    bootstrap = decision["bootstrap"]
+    assert (bootstrap["resamples"], bootstrap["confidence"]) == (1000, 0.95)
+    for name in ("seen_f1", "false_positive_rate", "new_family_recall"):
+        m = bootstrap["metrics"][name]
+        assert m["champion"]["point"] == decision["metrics"]["champion"][name]
+        assert m["challenger"]["point"] == decision["metrics"]["challenger"][name]
+        assert m["champion"]["low"] <= m["champion"]["point"] <= m["champion"]["high"]
+    new = bootstrap["metrics"]["new_family_recall"]["difference"]
+    assert new["point"] == 0.4 and new["within_noise"] is False  # 0.1 -> 0.5 on 100 rows
+    json.dumps(decision, allow_nan=False)
+    assert "pred" not in decision["metrics"]["champion"]  # per-row predictions stay internal
+    assert run(model(new_tp=50))["bootstrap"] == bootstrap  # deterministic
+
+
+def test_bootstrap_never_changes_the_decision(monkeypatch: pytest.MonkeyPatch) -> None:
+    challenger = model(new_tp=50, benign_fp=12)
+    with_bootstrap = run(challenger)
+    monkeypatch.setattr(gate_module, "bootstrap_for", lambda *args, **kwargs: None)
+    without = run(challenger)
+    assert without["reasons"] == with_bootstrap["reasons"]
+    assert without["failed"] == with_bootstrap["failed"] == ["false_positive_rate"]
+
+
+def test_bootstrap_has_no_new_family_recall_in_a_baseline_round() -> None:
+    decision = baseline(FRAGILE_CHAMPION, model(seen_tp=175))
+    m = decision["bootstrap"]["metrics"]
+    assert m["new_family_recall"]["difference"] is None
+    assert m["seen_f1"]["difference"]["point"] == reason(decision, "seen_f1")["delta"]

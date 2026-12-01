@@ -80,6 +80,7 @@ def log_round(work: Path, store: Path, name: str, value: float) -> str:
 def test_two_rounds_append_in_sequence_and_both_read_back(tmp_path: Path) -> None:
     store = tmp_path / "store"
     shutil.copytree(config.KAIZEN_STORE_DIR, store)
+    before = {p.name for p in (store / "mlruns").iterdir()}  # every real round so far
     # one working copy per round, as each workflow run makes its own (on Windows, MLflow keeps the
     # first copy's database open, so it cannot be emptied again in the same process)
     first = log_round(tmp_path / "work1", store, "round_2", 0.1)
@@ -93,8 +94,9 @@ def test_two_rounds_append_in_sequence_and_both_read_back(tmp_path: Path) -> Non
             "name": "round_2"
         }
     assert client.get_run(ROUND_1_RUN).info.run_name == "round_1"  # earlier runs kept
-    folders = sorted(p.name for p in (store / "mlruns").iterdir())
-    assert folders == sorted([ROUND_1_RUN, first, second])
+    folders = {p.name for p in (store / "mlruns").iterdir()}
+    assert ROUND_1_RUN in before
+    assert folders == before | {first, second}
 
 
 def test_write_back_never_overwrites_an_existing_run_folder(tmp_path: Path) -> None:

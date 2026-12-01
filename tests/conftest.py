@@ -21,6 +21,22 @@ from src.model_loader import POINTER_ENV_VAR, file_sha256
 ROWS_PER_CLASS = 200
 FIXTURE_VERSION = "test_fixture"
 
+# The M1 production model (gb, Milestone 1), pinned so tests about M1 never depend on which model
+# the production pointer names after a retraining round promotes another one.
+M1_GB_VERSION = "20261105_062411"
+M1_GB_SHA256 = "140989615550baed7e883885e0bfe3fd3b855b79e11bc70ff2d9f3d9f3a11b47"
+M1_GB_RUN_ID = "9c15d284722c46fc9355f98e134b44d1"
+
+
+def production_pointer() -> dict:
+    """The committed production pointer (models/production/latest.json), whatever model it names."""
+    return json.loads(config.PRODUCTION_MODEL_POINTER.read_text(encoding="utf-8"))
+
+
+def is_m1_production(pointer: dict) -> bool:
+    """True while production is still the M1 gb model (identified by its pinned MLflow run)."""
+    return pointer.get("mlflow_run_id") == M1_GB_RUN_ID
+
 
 def sample_domains() -> pd.DataFrame:
     """ROWS_PER_CLASS benign (Tranco) + ROWS_PER_CLASS dga (training families) from data/sample."""

@@ -17,7 +17,7 @@ from sklearn.linear_model import LogisticRegression
 from src import config
 from src.features import FEATURE_NAMES
 from src.metrics import against_benign, per_family, threshold_free
-from src.model_loader import file_sha256, read_pointer
+from src.model_loader import file_sha256
 from src.report import (
     CHECKED_METRICS,
     build_auc_report,
@@ -25,6 +25,7 @@ from src.report import (
     parse_args,
     threshold_metrics,
 )
+from tests.conftest import M1_GB_SHA256, M1_GB_VERSION
 
 # ---------------------------------------------------------------------------
 # Metrics on hand-computed examples
@@ -244,8 +245,6 @@ def test_committed_auc_report_matches_the_committed_m1_records() -> None:
     report = json.loads(config.M1_AUC_REPORT_PATH.read_text(encoding="utf-8"))
     m1 = json.loads(config.RESULTS_REPORT_PATH.read_text(encoding="utf-8"))
     per_family_m1 = json.loads(config.PER_FAMILY_REPORT_PATH.read_text(encoding="utf-8"))
-    pointer = read_pointer(config.PRODUCTION_MODEL_POINTER)
-
     assert list(report["models"]) == config.MODEL_TYPES
     assert report["rows"]["test_seen"] == m1["class_balance"]["test_seen"]["rows"]
     assert report["rows"]["test_future"] == m1["class_balance"]["test_future"]["rows"]
@@ -255,6 +254,7 @@ def test_committed_auc_report_matches_the_committed_m1_records() -> None:
         for family, values in entry["held_out_families"].items():
             # recall at the threshold must equal M1's per-family recall for the same model
             assert values["recall"] == per_family_m1["test_future"][model_type][family], family
-    if pointer.get("version") == m1["models"]["gb"]["params"]["version"]:
-        assert report["models"]["gb"]["sha256"] == pointer["sha256"]
+    # gb is the M1 production model, pinned (production may since name a retrained model)
+    assert m1["models"]["gb"]["params"]["version"] == M1_GB_VERSION
+    assert report["models"]["gb"]["sha256"] == M1_GB_SHA256
     assert set(CHECKED_METRICS) <= set(m1["models"]["gb"])

@@ -143,6 +143,14 @@ def folder_hashes(folder: Path) -> dict[str, str]:
     return {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(folder.iterdir())}
 
 
+@pytest.fixture
+def m2_scoring(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Score challengers as in Milestone 2 (v1 features, fixed 0.5 threshold); F6 made v2 with
+    target_fpr the default, so tests about the M2 path set it explicitly."""
+    monkeypatch.setattr(config, "RETRAIN_FEATURE_VERSION", "v1")
+    monkeypatch.setattr(config, "RETRAIN_THRESHOLD_MODE", "fixed")
+
+
 def force_verdict(monkeypatch: pytest.MonkeyPatch, promote: bool) -> None:
     """Run the real gate, then override its verdict (the gate's own tests are in test_gate.py)."""
 
@@ -217,6 +225,7 @@ def test_hgb_params_are_fixed_and_deterministic() -> None:
 
 
 def test_promotion_replaces_the_production_model(
+    m2_scoring: None,
     tmp_path: Path,
     processed: Path,
     production: Path,
@@ -239,7 +248,6 @@ def test_promotion_replaces_the_production_model(
     assert latest["feature_version"] == config.RETRAIN_FEATURE_VERSION == "v1"
     assert latest["threshold"] == config.RETRAIN_THRESHOLD == 0.5
     # F1: the default "fixed" mode records how the threshold was set
-    assert config.RETRAIN_THRESHOLD_MODE == "fixed"
     assert (latest["threshold_mode"], latest["target_fpr"], latest["validation_fpr"]) == (
         "fixed",
         None,
@@ -433,7 +441,7 @@ def test_a_rejected_real_round_records_its_run_and_report_only(
 
 
 def test_a_promoted_real_round_records_the_model_and_its_run(
-    tmp_path: Path, processed: Path, production: Path, eval_hash: str, monkeypatch
+    m2_scoring: None, tmp_path: Path, processed: Path, production: Path, eval_hash: str, monkeypatch
 ) -> None:
     force_verdict(monkeypatch, promote=True)
     report, store_dir = kaizen_round(
@@ -609,12 +617,16 @@ def test_threshold_free_metrics_are_logged_to_mlflow_but_old_decisions_still_ren
 
 
 def test_config_declares_the_threshold_mode_and_target() -> None:
-    assert config.RETRAIN_THRESHOLD_MODE == "fixed"  # F6 switches it to "target_fpr"
+    # F6 (pre-registered): retraining uses the hyphen-safe v2 features and a threshold chosen
+    # on validation for TARGET_FPR
+    assert config.RETRAIN_FEATURE_VERSION == "v2"
+    assert config.RETRAIN_THRESHOLD_MODE == "target_fpr"
     assert config.TARGET_FPR == 0.10
     assert set(config.RETRAIN_THRESHOLD_MODES) == {"fixed", "target_fpr"}
 
 
 def test_fixed_mode_never_chooses_the_threshold_from_validation(
+    m2_scoring: None,
     tmp_path: Path,
     processed: Path,
     production: Path,
@@ -671,7 +683,9 @@ def test_target_fpr_mode_chooses_the_threshold_on_validation_benign_rows_only(
     assert len(benign) != (eval_frozen["label"] == "benign").sum()
 
     model, latest = load_model(production / "latest.json")
-    expected, achieved = choose_threshold(dga_probability(model, benign, "v1"), config.TARGET_FPR)
+    expected, achieved = choose_threshold(
+        dga_probability(model, benign, latest["feature_version"]), config.TARGET_FPR
+    )
     selection = report["threshold_selection"]
     assert selection == {
         "mode": "target_fpr",
@@ -891,13 +905,16 @@ def test_every_challenger_gets_a_drift_reference_from_validation_benign_rows(
     validation = pd.read_parquet(processed / config.VALIDATION_PATH.name)
     benign = validation[validation["label"] == "benign"]
     model, latest = load_model(production / "latest.json")
-    p = dga_probability(model, benign, "v1")
+    p = dga_probability(model, benign, latest["feature_version"])
     assert reference["rows"] == len(benign)
     assert reference["source"] == "validation split, benign rows"
     assert len(reference["histogram"]) == config.DRIFT_BINS
     assert sum(reference["histogram"]) == pytest.approx(1.0, abs=1e-3)
-    assert reference["flag_rate"] == round(float((p >= 0.5).mean()), 4)
-    assert (reference["feature_version"], reference["threshold"]) == ("v1", 0.5)
+    assert reference["flag_rate"] == round(float((p >= latest["threshold"]).mean()), 4)
+    assert (reference["feature_version"], reference["threshold"]) == (
+        config.RETRAIN_FEATURE_VERSION,
+        latest["threshold"],
+    )
     assert latest["drift_reference"] == reference  # stored with the promoted model
 
 

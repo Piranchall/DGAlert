@@ -63,7 +63,7 @@ def test_v2_is_option_d() -> None:
     assert set(v2.names) == set(FEATURE_NAMES)
     assert v2.monotonic_cst == (0,) * 14 + (1,)
     assert FEATURE_SETS["v1"].monotonic_cst is None
-    assert config.RETRAIN_FEATURE_VERSION == "v1"  # F6 switches it, not F2
+    assert config.RETRAIN_FEATURE_VERSION == "v2"  # switched by F6, after F2 registered it
     report = json.loads(config.HYPHEN_OPTIONS_REPORT_PATH.read_text(encoding="utf-8"))
     assert report["decision"]["chosen"] == "D"
     assert report["options"]["D"]["features"] == list(v2.names)

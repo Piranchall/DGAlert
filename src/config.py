@@ -217,14 +217,17 @@ KAIZEN_VIEW_DIR: Path = ROOT_DIR / "mlflow_kaizen_view"  # gitignored: the copy 
 RETRAIN_REPORTS_DIR: Path = REPORTS_DIR / "retrain"  # round_<n>.json (committed with a promotion)
 RETRAIN_MODEL_TYPE: str = "hgb"
 # How a retrained challenger is scored and served (written to its latest.json on promotion).
-RETRAIN_FEATURE_VERSION: str = "v1"
+# F6 (pre-registered): switched from "v1" to the hyphen-safe "v2" (F2) in its own merged PR, before
+# the real rounds that use it; never changed in response to a round's result.
+RETRAIN_FEATURE_VERSION: str = "v2"
 # How the challenger's threshold is set (src.thresholds, src.retrain):
-#   "fixed":      RETRAIN_THRESHOLD (0.5), as in Milestone 2; F6 switches to "target_fpr";
+#   "fixed":      RETRAIN_THRESHOLD (0.5), as in Milestone 2;
 #   "target_fpr": chosen on the validation split's benign rows (never the frozen eval set) so that
 #                 at most TARGET_FPR of them are flagged. The champion keeps its own threshold.
 # TARGET_FPR was declared on 1 Dec, before any round used it: just below the M1 champion's
 # frozen-set false-positive rate of 0.1066, so a tuned model never raises false alarms above M1's.
-RETRAIN_THRESHOLD_MODE: str = "fixed"
+# F6 (pre-registered, same PR as RETRAIN_FEATURE_VERSION): switched from "fixed" to "target_fpr".
+RETRAIN_THRESHOLD_MODE: str = "target_fpr"
 RETRAIN_THRESHOLD_MODES: tuple[str, ...] = ("fixed", "target_fpr")
 RETRAIN_THRESHOLD: float = DGA_THRESHOLD
 TARGET_FPR: float = 0.10

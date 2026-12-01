@@ -1,13 +1,13 @@
 {
-  "path": "models/production/model_20261201_163259.joblib",
-  "version": "20261201_163259",
+  "path": "models/production/model_20261201_165628.joblib",
+  "version": "20261201_165628",
   "model_type": "hgb",
-  "sha256": "5bd0d5f8c186ffbfad9aba486f61b06926a6e604bd8848f252fe224b673e04f4",
-  "mlflow_run_id": "802c9e90ee064fd2933707ad089be487",
+  "sha256": "d17e8429351544b569790388b3983d26e1c895df3862614f45da49af6554c514",
+  "mlflow_run_id": "cae35223d40e422882aef418bac44c41",
   "sklearn_version": "1.9.1",
   "python_version": "3.13",
   "feature_version": "v2",
-  "threshold": 0.58945,
+  "threshold": 0.622,
   "threshold_mode": "target_fpr",
   "target_fpr": 0.1,
   "validation_fpr": 0.09997362173568979,
@@ -29,36 +29,38 @@
     "is_dict_word",
     "hyphen_count"
   ],
-  "round": 1,
+  "round": 2,
   "round_kind": "phase_in",
   "drift_reference": {
     "source": "validation split, benign rows",
     "rows": 7582,
     "bins": 10,
     "histogram": [
-      0.6038,
-      0.1052,
-      0.062,
-      0.0463,
-      0.0463,
-      0.0415,
-      0.0404,
-      0.0244,
-      0.0161,
-      0.014
+      0.5625,
+      0.1217,
+      0.067,
+      0.0491,
+      0.0479,
+      0.0435,
+      0.0434,
+      0.0328,
+      0.0178,
+      0.0142
     ],
     "flag_rate": 0.1,
     "feature_version": "v2",
-    "threshold": 0.58945
+    "threshold": 0.622
   },
   "phased_in_families": [
-    "matsnu"
+    "matsnu",
+    "nymaim",
+    "simda"
   ],
   "eval_frozen_sha256": "78f48f6b974375c31874e565a6705d0bf8250061589bdefe57663dae6fab0947",
   "gate_metrics": {
-    "seen_f1": 0.871763,
-    "false_positive_rate": 0.092562,
-    "overall_f1": 0.878741
+    "seen_f1": 0.866361,
+    "false_positive_rate": 0.094912,
+    "overall_f1": 0.882392
   },
-  "trained_at": "2026-12-01T16:32:59+00:00"
+  "trained_at": "2026-12-01T16:56:28+00:00"
 }

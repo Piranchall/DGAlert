@@ -141,10 +141,10 @@ Code ran when we asked:
 - **What it did not do:** run the real retraining rounds. We started them in GitHub Actions.
   - The retrain workflow opened their PRs (#73, #75 to #77) under Piranchall's token.
   - Hussain reviewed and merged them, and checked the live service on each.
-- **Commit trailers:** none of the 61 non-merge commits after #51 carries a `Co-Authored-By:
+- **Commit trailers:** none of the 62 non-merge commits after #51 carries a `Co-Authored-By:
   Claude` trailer; we asked for the hand-over commands without it. Claude Code helped write every
   one of those commits except the bot's round commits, the two empty re-trigger commits, and the
-  web-demo files in #87 (`frontend/`), which came from Claude Design and the Claude chat. Its PR
+  web-demo files in #87 and #88 (`frontend/`), which came from Claude Design and the Claude chat. Its PR
   descriptions end with "Generated with Claude Code", except #87's.
 
 ## Our responsibility

@@ -158,6 +158,37 @@ rounds; not gate decisions).
     | seen F1 | 0.8850 | 0.8718 |
     | still detected after 1 / 2 / 3 hyphens | not measured (≈0, see above) | 1.0 / 1.0 / 1.0 |
 
+### Rebalance exploration (F9)
+
+Balanced class weights were tested against the class-balance drift **before any round**, on data the
+gate never sees: training on `train_fit` plus half of each phased-in family's pool rows, measured
+on validation and on the other halves. The rule was declared in `docs/FINAL_SLICES.md` before the
+run.
+
+```powershell
+venv\Scripts\python -m scripts.explore_rebalance   # about 1 min; MLflow experiment dgalert-final-explore
+```
+
+**Outcome: keep U (unweighted).** W (balanced) against U, from
+[`reports/explore/rebalance_options.md`](reports/explore/rebalance_options.md):
+
+| Measure (validation) | U | W | W - U |
+|---|---|---|---|
+| FPR, hyphenated benign (722 rows) | 0.1870 | 0.1898 | +0.0028 [-0.0083, +0.0138] |
+| FPR, other benign (6860 rows) | 0.0908 | 0.0905 | -0.0003 [-0.0031, +0.0026] |
+| threshold | 0.5909 | 0.5719 | -0.019 |
+| base value (log-odds) | 0.2372 | 0.2040 | -0.0332 |
+
+- **Rule condition 1 fails:** the hyphenated-benign FPR had to fall by at least 0.02; it changed by
+  +0.0028, within noise. The other four conditions pass.
+- **The weights changed the prior, not the ranking.**
+  - P(dga) under U and W has a rank correlation of 0.997351, ROC-AUC is 0.955797 against
+    0.955663, and 1.7% of validation labels change.
+  - The base value fell by 0.033, and the threshold, re-chosen for the same 0.10 validation FPR,
+    fell by 0.019 with it, so the shift cancels out.
+- **What follows:** under the declared plan, F10 adds criterion 8 only and runs no rebalance round.
+  F11 updates [Known limitations and possible improvements](#known-limitations-and-possible-improvements).
+
 What each of these costs would need, and the rebalance round planned against the class-balance
 drift, are in
 [Known limitations and possible improvements](#known-limitations-and-possible-improvements).
@@ -1404,6 +1435,7 @@ On pushes to `main` and `v*` tags, `build` pushes **the image it just tested** t
 | `tests/test_retrain_workflow.py` | `retrain.yml`: dry-run defaults, `main` only, permissions, a PR for every real round (promoted or rejected) without duplicates, nothing under `.github/`, token and reviewer; the `kind` choice input passed to `src.retrain`, branch prefix per kind |
 | `tests/test_rounds_summary.py` | `scripts/rounds_summary.py` on synthetic reports in both formats: order (legacy first, then Actions run id), labels, production after each round, per-family and pooled control recall, local attempts and dry runs refused, deterministic outputs, valid SVG with lines only through live models, reads only committed reports; and on the real committed reports |
 | `tests/test_subgroup_fpr.py` | `scripts/subgroup_fpr.py`: hyphen split, subgroup FPR and intervals on a hand example, model files from the commit that added them (read-only git, mocked), a mismatching SHA-256 refused, M1 then the promoted models in order, the committed report consistent with the round reports and its Markdown, the threshold-only dry run reproduced (0.5717 / 0.0944 / 0.7487: passes the six M2 criteria, fails robustness) |
+| `tests/test_rebalance.py` | `src.subgroups` on hand-made rows; the class weight reaches the model (config, explicit `None`); the declared rule choosing W, at its exact boundaries, and keeping U when each condition fails alone; the committed report follows the rule and its Markdown; `scripts/explore_rebalance.py` never opens the frozen eval set (poisoned file, patched readers, source scan), is deterministic, and splits halves by label over the phase-in families only |
 | `tests/test_kaizen_store.py` | the committed `mlflow_kaizen/` store: round 1 matches its report, relocated copies only, two rounds appended and read back, `src.report` finds a run there, the view command |
 | `tests/test_ablation.py` | the 2 x 2 grid, feature sets, M1 parameters, deterministic report, MLflow runs |
 | `tests/test_metrics.py` | ROC-AUC / PR-AUC on hand-computed examples, per-family scoring, the M1 AUC report and its checks |

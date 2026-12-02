@@ -170,16 +170,24 @@ def challenger_scoring(model: Any, processed_dir: Path) -> tuple[ModelInfo, dict
 
 
 def fit_challenger(
-    rows: pd.DataFrame, params: dict, feature_version: str | None = None
+    rows: pd.DataFrame,
+    params: dict,
+    feature_version: str | None = None,
+    class_weight: str | None = "config",
 ) -> HistGradientBoostingClassifier:
     """Fit HistGradientBoosting on the rows, featurized with the challenger's feature version.
 
     A feature set's monotonic constraints (v2: hyphen_count may only raise P(dga)) are passed to
-    the model as monotonic_cst.
+    the model as monotonic_cst. class_weight: "balanced" or None; by default
+    config.RETRAIN_CLASS_WEIGHT. None leaves the parameter unset, so the model is exactly the
+    unweighted one trained before F9.
     """
     version = feature_version or config.RETRAIN_FEATURE_VERSION
+    weight = config.RETRAIN_CLASS_WEIGHT if class_weight == "config" else class_weight
     constraints = feature_set(version).monotonic_cst
     extra = {} if constraints is None else {"monotonic_cst": list(constraints)}
+    if weight is not None:
+        extra["class_weight"] = weight
     model = HistGradientBoostingClassifier(**params, **extra)
     model.fit(model_input(rows, version), (rows["label"] == "dga").astype(int))
     return model

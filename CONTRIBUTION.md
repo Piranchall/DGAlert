@@ -100,8 +100,7 @@ and [AI_USAGE.md](AI_USAGE.md#our-responsibility)).
 ## Final-phase tasks
 
 Built from the pull requests merged into `main` for the corrections C1 to C4 and the slices in
-`docs/FINAL_SLICES.md`, with the same columns as the Milestone 2 table. F12 adds the rows for F8's
-documentation PR and F9 to F12.
+`docs/FINAL_SLICES.md`, with the same columns as the Milestone 2 table.
 
 | Slice | PR | Branch | Author | Approved by | Merged by | Merged | Main changes |
 |---|---|---|---|---|---|---|---|
@@ -117,6 +116,9 @@ documentation PR and F9 to F12.
 | F7 Rounds summary script | [#78](https://github.com/Piranchall/DGAlert/pull/78) | `feat/rounds-summary` | Muhammad Hussain | Piranchal Mukesh | Piranchal Mukesh | 2026-12-01 | `scripts/rounds_summary.py` |
 | F7 Remaining rounds and results | [#79](https://github.com/Piranchall/DGAlert/pull/79) | `feat/rounds-summary-results` | Muhammad Hussain | Piranchal Mukesh | Piranchal Mukesh | 2026-12-01 | `reports/retrain/summary.*`, results in README Project Focus |
 | F8 Hyphenated-benign false-alarm analysis | [#80](https://github.com/Piranchall/DGAlert/pull/80) | `feat/subgroup-fpr` | Piranchal Mukesh | Muhammad Hussain | Muhammad Hussain | 2026-12-01 | `scripts/subgroup_fpr.py`, `reports/final/subgroup_fpr.*` |
+| F8 Final documentation | [#81](https://github.com/Piranchall/DGAlert/pull/81) | `docs/final-docs` | Piranchal Mukesh | Muhammad Hussain | Muhammad Hussain | 2026-12-01 | README Project Focus, what the rounds showed, known limitations and possible improvements; `CHANGES_SINCE_PROPOSAL.md`, `RUNBOOK.md`, `AI_USAGE.md`, this table |
+| F9 Rebalance exploration | [#84](https://github.com/Piranchall/DGAlert/pull/84) | `feat/rebalance-explore` | Piranchal Mukesh | Muhammad Hussain | Muhammad Hussain | 2026-12-02 | `src/subgroups.py`, `scripts/explore_rebalance.py`, `reports/explore/rebalance_options.*`; the rule kept the unweighted model |
+| F10 Final release | [#85](https://github.com/Piranchall/DGAlert/pull/85) | `chore/final-release` | Piranchal Mukesh | Muhammad Hussain | Muhammad Hussain | 2026-12-02 | version 3.0.0, retrospective criterion 8, the F9 outcome in the docs, `docs/FINAL_SLICES.md` with the dropped slices |
 
 **The retraining round PRs** ([#73](https://github.com/Piranchall/DGAlert/pull/73) robustness
 baseline, [#75](https://github.com/Piranchall/DGAlert/pull/75) round 1 matsnu,
@@ -125,6 +127,13 @@ baseline, [#75](https://github.com/Piranchall/DGAlert/pull/75) round 1 matsnu,
 were opened by the retrain workflow under Piranchall's token: automated, not hand-written. Each was
 reviewed, approved and merged by Muhammad Hussain, who also posted the live-service checks on each
 as a PR comment. Their reports are in `reports/retrain/` and their runs in `mlflow_kaizen/`.
+
+**Dropped on 2 Dec:** "F10: Criterion 8 and the rebalance round"
+([#82](https://github.com/Piranchall/DGAlert/issues/82)) and "F11: Rebalance results in the docs"
+([#83](https://github.com/Piranchall/DGAlert/issues/83)), closed as not planned. F9's declared rule
+kept the unweighted model, so no rebalance round was run, and criterion 8 would only have
+constrained future rounds; its retrospective result is in the README. The release slice was
+renumbered F10 (issue #65).
 
 ## Reflections
 
@@ -158,9 +167,7 @@ I built the Milestone 2 baseline: the production model committed with a SHA-256 
 ### Final phase
 
 #### Muhammad Hussain
-
-*Placeholder: Muhammad Hussain writes this reflection.*
+I built the per-model metadata, the hyphen-safe features, the bootstrap intervals and the retraining rounds. I learned that constraining a feature can work better than removing it, that tests must hold for whatever model is in production, not the one we started with, and that each round passing its own gate doesn't stop small losses from adding up.
 
 #### Piranchal Mukesh
-
-*Placeholder: Piranchal Mukesh writes this reflection.*
+I built threshold tuning, the hyphen-robustness gate criterion, drift monitoring and the subgroup analysis. I learned that a fixed threshold can hide a better model, that a drift reference must come from data the model never trained on, and that an overall false-alarm rate can stay flat while one group of legitimate domains pays for it.

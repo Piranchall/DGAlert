@@ -258,6 +258,19 @@ MATSNU_HALF_SALT: str = "matsnu-half"
 AUGMENT_DGA_SHARE: float = 0.10
 
 # ---------------------------------------------------------------------------
+# Rebalance (F9 to F11): class weights against the drift of the class balance
+# ---------------------------------------------------------------------------
+# Phase-in rounds add only DGA rows, so training moves from about 50% to 54% DGA and the base value
+# rises. Balanced class weights keep a 50/50 prior whatever the rounds add. None = unweighted (every
+# round so far); F10 switches it to "balanced" only if F9's declared rule chose W.
+RETRAIN_CLASS_WEIGHT: str | None = None
+# scripts/explore_rebalance.py: each phased-in family's pool rows are split into halves A (trained
+# on) and B (measured) by sld_fraction(sld, REBALANCE_HALF_SALT) < 0.5, grouped by second-level
+# label.
+REBALANCE_HALF_SALT: str = "phase-in-half"
+REBALANCE_OPTIONS_REPORT_PATH: Path = EXPLORE_REPORTS_DIR / "rebalance_options.json"
+
+# ---------------------------------------------------------------------------
 # Feature-set ablation (scripts/ablation.py)
 # ---------------------------------------------------------------------------
 MLFLOW_ABLATION_EXPERIMENT_NAME: str = "dgalert-m2-ablation"

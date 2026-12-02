@@ -119,6 +119,7 @@ Built from the pull requests merged into `main` for the corrections C1 to C4 and
 | F8 Final documentation | [#81](https://github.com/Piranchall/DGAlert/pull/81) | `docs/final-docs` | Piranchal Mukesh | Muhammad Hussain | Muhammad Hussain | 2026-12-01 | README Project Focus, what the rounds showed, known limitations and possible improvements; `CHANGES_SINCE_PROPOSAL.md`, `RUNBOOK.md`, `AI_USAGE.md`, this table |
 | F9 Rebalance exploration | [#84](https://github.com/Piranchall/DGAlert/pull/84) | `feat/rebalance-explore` | Piranchal Mukesh | Muhammad Hussain | Muhammad Hussain | 2026-12-02 | `src/subgroups.py`, `scripts/explore_rebalance.py`, `reports/explore/rebalance_options.*`; the rule kept the unweighted model |
 | F10 Final release | [#85](https://github.com/Piranchall/DGAlert/pull/85) | `chore/final-release` | Piranchal Mukesh | Muhammad Hussain | Muhammad Hussain | 2026-12-02 | version 3.0.0, retrospective criterion 8, the F9 outcome in the docs, `docs/FINAL_SLICES.md` with the dropped slices |
+| F11 Web demo | [#87](https://github.com/Piranchall/DGAlert/pull/87) | `feat/web-demo` | Muhammad Hussain | Piranchal Mukesh | Piranchal Mukesh | 2026-12-03 | `frontend/` (static page on Vercel calling the API through an `/api` rewrite), README Deployment, `docs/FINAL_SLICES.md` F11 |
 
 **The retraining round PRs** ([#73](https://github.com/Piranchall/DGAlert/pull/73) robustness
 baseline, [#75](https://github.com/Piranchall/DGAlert/pull/75) round 1 matsnu,

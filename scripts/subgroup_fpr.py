@@ -38,14 +38,14 @@ import numpy as np
 import pandas as pd
 
 from scripts.rounds_summary import load_reports, round_label
-from src import config
-from src.bootstrap import bootstrap_intervals
+from src import config, subgroups
 from src.explain import build_explainer
 from src.features import features_for_domain
 from src.gate import decide
 from src.metrics import dga_probability
 from src.model_loader import ModelInfo
 from src.retrain import fit_challenger, training_rows
+from src.subgroups import is_hyphenated
 from src.thresholds import choose_threshold
 
 OUT_DIR = config.REPORTS_DIR / "final"
@@ -132,22 +132,11 @@ def models_from_reports(reports: list[tuple[Path, dict]]) -> list[dict[str, Any]
 # ---------------------------------------------------------------------------
 
 
-def is_hyphenated(slds: pd.Series) -> np.ndarray:
-    return slds.str.contains("-", regex=False).to_numpy()
-
-
 def subgroup_fpr(pred_m1: np.ndarray, pred: np.ndarray, seed: int = config.SEED) -> dict:
-    """FPR of benign rows (all predictions are of benign rows), with paired intervals vs M1."""
-    n = len(pred)
-    boot = bootstrap_intervals(
-        np.zeros(n, bool), np.ones(n, bool), np.zeros(n, bool), pred_m1, pred, seed=seed
-    )["metrics"]["false_positive_rate"]
-    return {
-        "rows": int(n),
-        "flagged": int(pred.sum()),
-        "false_positive_rate": boot["challenger"],
-        "difference_from_m1": boot["difference"],
-    }
+    """src.subgroups.subgroup_fpr with M1 as the reference (keeps this report's field names)."""
+    result = subgroups.subgroup_fpr(pred_m1, pred, seed)
+    result["difference_from_m1"] = result.pop("difference_from_reference")
+    return result
 
 
 def class_balance(rows: pd.DataFrame) -> dict[str, Any]:

@@ -86,7 +86,6 @@ body[data-view="home"] #home, body[data-view="app"] #app { display: block; }
 .hero { padding: 56px 0 120px; display: flex; flex-direction: column; gap: 48px; }
 .wordmark { margin: 0; font-family: var(--display); font-weight: 700; font-size: clamp(72px, 17vw, 250px); line-height: .86; letter-spacing: -0.055em; }
 .wordmark span { color: var(--dga); }
-.hero-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr)); gap: 56px; align-items: center; }
 .hero-copy { display: flex; flex-direction: column; gap: 28px; }
 .tagline { margin: 0; font-family: var(--display); font-weight: 600; font-size: clamp(32px, 4vw, 54px); line-height: 1.05; letter-spacing: -0.03em; text-wrap: balance; }
 .lede { margin: 0; max-width: 520px; font-size: 19px; line-height: 1.55; color: var(--muted); text-wrap: pretty; }
@@ -366,6 +365,39 @@ td.d { font-family: var(--mono); font-size: 15px; overflow-wrap: anywhere; }
 .tip { position: fixed; z-index: 30; pointer-events: none; background: var(--text); color: var(--bg); font-size: 13px; line-height: 1.45; padding: 9px 12px; border-radius: 10px; max-width: 280px; opacity: 0; transition: opacity .12s; }
 .tip.shown { opacity: 1; }
 
+/* Desktop and laptop: the first screen of the landing page, the scan box, the scoring step and the
+   top of a result each fit in the window without scrolling or zooming. Sizes follow the window's
+   width and height, so the same layout works on a laptop with display scaling and on a projector. */
+@media (min-width: 900px) {
+  .wrap { max-width: 1600px; padding: 0 clamp(24px, 3.5vw, 64px); }
+  .head { padding: clamp(12px, 2.4vh, 24px) 0; }
+  .hero { min-height: calc(100vh - clamp(68px, 9vh, 92px)); padding: clamp(8px, 2vh, 32px) 0 clamp(24px, 5vh, 64px); display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(340px, 0.8fr); align-items: center; gap: clamp(32px, 4vw, 72px); }
+  .hero-copy { gap: clamp(14px, 2.6vh, 28px); }
+  .wordmark { font-size: clamp(64px, min(11vw, 21vh), 230px); }
+  .tagline { font-size: clamp(26px, min(3.2vw, 5.6vh), 54px); }
+  .lede { font-size: clamp(15px, 2.4vh, 19px); }
+  .cta { min-height: clamp(48px, 7.5vh, 64px); font-size: clamp(17px, 2.6vh, 21px); }
+  .feed { padding: clamp(14px, 2.4vh, 22px); gap: clamp(10px, 1.8vh, 16px); }
+  .feed-window { height: clamp(180px, calc(100vh - 330px), 460px); }
+  .search-hero, .scanning { min-height: calc(100vh - clamp(68px, 9vh, 92px)); justify-content: center; padding: clamp(16px, 3vh, 40px) 0 clamp(32px, 7vh, 80px); }
+  .search-hero { max-width: 1100px; gap: clamp(18px, 3.5vh, 32px); }
+  .search-hero h1 { font-size: clamp(40px, min(6.4vw, 11vh), 88px); }
+  .scan-field { min-height: clamp(60px, 10vh, 80px); }
+  .scan-field input { height: clamp(56px, 9.5vh, 76px); }
+  .scan-btn { min-height: clamp(60px, 10vh, 80px); }
+  .scanning .d { font-size: clamp(28px, min(5vw, 9vh), 64px); }
+  .result { padding-top: clamp(4px, 1.5vh, 32px); }
+  .res-top { gap: clamp(14px, 3vh, 40px); }
+  .res-bar { padding-bottom: clamp(10px, 2vh, 24px); }
+  .verdict-grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: clamp(24px, 3vw, 48px); }
+  .verdict { gap: clamp(8px, 1.8vh, 18px); }
+  .vtitle { font-size: clamp(30px, min(4.2vw, 7vh), 60px); }
+  .score .n { font-size: clamp(80px, min(14vw, 21vh), 210px); }
+  .score .p { font-size: clamp(34px, min(5vw, 8vh), 76px); }
+  .vsub { font-size: clamp(15px, 2.4vh, 18px); }
+  .sig { padding: clamp(12px, 2.4vh, 22px) clamp(16px, 2vw, 24px); }
+  .meter { gap: clamp(6px, 1.2vh, 10px); }
+}
 @media (max-width: 640px) {
   .wrap { padding: 0 16px; }
   .search-hero { padding: 56px 0 96px; }
@@ -404,12 +436,11 @@ td.d { font-family: var(--mono); font-size: 15px; overflow-wrap: anywhere; }
     </header>
 
     <section class="hero">
-      <div style="display:flex;flex-direction:column;gap:12px">
-        <span class="eyebrow"><span class="pulse" aria-hidden="true"></span>Domain generation algorithm detector</span>
-        <h1 class="wordmark">DG<span>Alert</span></h1>
-      </div>
-      <div class="hero-grid">
         <div class="hero-copy">
+          <div style="display:flex;flex-direction:column;gap:12px">
+            <span class="eyebrow"><span class="pulse" aria-hidden="true"></span>Domain generation algorithm detector</span>
+            <h1 class="wordmark">DG<span>Alert</span></h1>
+          </div>
           <p class="tagline">Catch the domains malware makes up.</p>
           <p class="lede">Malware invents thousands of throwaway domains to reach its command servers. Paste one in and DGAlert tells you whether a machine made it, and why.</p>
           <div class="row-gap">
@@ -427,7 +458,6 @@ td.d { font-family: var(--mono); font-size: 15px; overflow-wrap: anywhere; }
           <div class="feed-window"><div class="feed-list" id="feed"></div></div>
           <span class="feed-note">Labelled examples of each kind, not live traffic.</span>
         </div>
-      </div>
     </section>
 
     <section class="section" id="how">

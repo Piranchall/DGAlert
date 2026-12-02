@@ -157,6 +157,31 @@ rounds; not gate decisions).
     | matsnu recall | 0.8727 | 0.6757 |
     | seen F1 | 0.8850 | 0.8718 |
     | still detected after 1 / 2 / 3 hyphens | not measured (≈0, see above) | 1.0 / 1.0 / 1.0 |
+- **Class weights do not fix the hyphenated false alarms** (tested in F9, not adopted).
+  - Balanced class weights were rejected by the declared rule: the hyphenated-benign FPR changed by
+    +0.0028 [-0.0083, +0.0138] (the interval includes 0), instead of falling by at least 0.02.
+  - They shifted only the prior (rank correlation of P(dga) 0.997), and the threshold, re-chosen
+    for the same 0.10 FPR, moved with it.
+  - So the extra false alarms come from what the model learned about hyphens, not from the class
+    balance ([Rebalance exploration](#rebalance-exploration-f9)).
+- **A hyphenated-benign criterion (criterion 8) in retrospect.** Suppose the gate had limited the
+  rise of the hyphenated-benign FPR to +0.005 over the champion's (1803 frozen-set rows,
+  each model at its own threshold, paired 95% intervals from
+  [`subgroup_fpr.md`](reports/final/subgroup_fpr.md)). It would have rejected every promoted
+  round:
+
+    | Round | Hyphenated-benign FPR | Rise | Within noise? | Rise at most +0.005? |
+    |---|---|---|---|---|
+    | robustness baseline | 0.0000 → 0.1492 | +0.1492 [+0.1331, +0.1653] | no | **fail** |
+    | round 1 (matsnu) | 0.1492 → 0.1919 | +0.0427 [+0.0311, +0.0549] | no | **fail** |
+    | round 2 (nymaim, simda) | 0.1919 → 0.2119 | +0.0200 [+0.0078, +0.0316] | no | **fail** |
+    | round 3 (dyre, shiotob) | 0.2119 → 0.2191 | +0.0072 [-0.0006, +0.0150] | yes | **fail** |
+
+  - Round 3's rise is within noise, yet a point limit would still have failed it.
+  - **Criteria 7 and 8 conflict for a robustness change:** making the model robust to hyphens moves
+    false alarms onto hyphenated domains by design. A future gate has to weigh the two explicitly,
+    as Option A weighed seen F1. The criterion was not adopted
+    ([Known limitations and possible improvements](#known-limitations-and-possible-improvements)).
 
 ### Rebalance exploration (F9)
 
@@ -186,11 +211,10 @@ venv\Scripts\python -m scripts.explore_rebalance   # about 1 min; MLflow experim
     0.955663, and 1.7% of validation labels change.
   - The base value fell by 0.033, and the threshold, re-chosen for the same 0.10 validation FPR,
     fell by 0.019 with it, so the shift cancels out.
-- **What follows:** under the declared plan, F10 adds criterion 8 only and runs no rebalance round.
-  F11 updates [Known limitations and possible improvements](#known-limitations-and-possible-improvements).
+- **Consequence:** no rebalance round was run, and no criterion 8 was added to the gate (both
+  dropped on 2 Dec, `docs/FINAL_SLICES.md`).
 
-What each of these costs would need, and the rebalance round planned against the class-balance
-drift, are in
+What each of these costs would need is in
 [Known limitations and possible improvements](#known-limitations-and-possible-improvements).
 
 ## Architecture
@@ -1373,21 +1397,23 @@ run in this project unless it says so.
     ([What the rounds showed](#what-the-rounds-showed)).
   - *Fix:* also compare each challenger with M1 (for example, seen F1 at least M1's − 0.02), or
     give the rounds a total budget.
-- **The class balance drifts: a rebalance round.**
-  - *Missing:* phase-in rounds add only DGA rows, so training went from 0.4989 to 0.5389 DGA. The
-    base value rose from −0.1766 to +0.4460, and the threshold from 0.559 to 0.621. Nothing in the
-    gate watches hyphenated benign domains, whose false-positive rate went from 14.9% (baseline) to
-    21.9% (round 3).
+- **False alarms on hyphenated benign domains.**
+  - *Missing:* nothing in the gate watches them. Their false-positive rate went from 0.0% (M1) to
+    14.9% (baseline) and 21.9% (round 3), while other benign domains fell from 11.8% to 8.4%.
   - *Why it matters:* robustness moved false alarms onto legitimate hyphenated sites
     (`wedding-muscle.com` became `dga` in round 2), and the overall false-positive criterion saw
     only an improvement.
-  - *Fix:*
-    - **a pre-registered `rebalance` round kind** that retrains with balanced class weights; its
-      main criterion: the hyphenated-benign FPR falls by at least 0.02;
-    - **criterion 8, for every round:** the hyphenated-benign FPR may rise by at most 0.005.
-
-    Planned as F9 to F11 in `docs/FINAL_SLICES.md`; until they merge, this stays a possible
-    improvement.
+  - *Fix, tested and not adopted:* balanced class weights (F9). The declared rule kept the
+    unweighted model: the hyphenated-benign FPR changed by +0.0028 [-0.0083, +0.0138] instead of falling by
+    0.02, because the weights moved only the prior and the tuned threshold moved with it. A fix has
+    to change what the model learns about hyphens, for example with more hyphenated benign training
+    rows.
+- **No hyphenated-benign criterion (criterion 8).**
+  - *Missing:* a limit on the rise of the hyphenated-benign FPR, e.g. +0.005 over the champion's.
+  - *Why it matters:* in retrospect it would have rejected every promoted round (baseline +0.1492,
+    round 1 +0.0427, round 2 +0.0200, round 3 +0.0072; [table](#what-the-rounds-showed)).
+  - *Fix:* weigh it against hyphen robustness explicitly, as Option A weighed seen F1 (a one-time
+    allowance for a robustness round, then a strict limit), fixed before the rounds that use it.
 
 ## Tests
 
@@ -1441,7 +1467,7 @@ On pushes to `main` and `v*` tags, `build` pushes **the image it just tested** t
 | `tests/test_metrics.py` | ROC-AUC / PR-AUC on hand-computed examples, per-family scoring, the M1 AUC report and its checks |
 | `tests/test_readme_walkthrough.py` | Quick start: step order, both shells per step, one container name, `127.0.0.1`, `/stats` counts, CI demo as a closed draft, links and workflow inputs |
 | `tests/test_feature_versions.py` | feature-set registry, word-list hash independent of line endings, the loader's three refusals and `v1` / 0.5 defaults, the gate scoring two models with their own feature sets and thresholds, `/predict` using the metadata's threshold |
-| `tests/test_api_texts.py` | one API version (2.0.0), no stale `/docs` texts (threshold, units per model type), example versions equal the served model with a placeholder fallback, `/health` feature version and threshold, unchanged `/predict` and `/explain` fields |
+| `tests/test_api_texts.py` | one API version (3.0.0), no stale `/docs` texts (threshold, units per model type), example versions equal the served model with a placeholder fallback, `/health` feature version and threshold, unchanged `/predict` and `/explain` fields |
 | `tests/test_model_loader.py` | pointer loading and override, SHA-256 check, version warning, the committed production model |
 | `tests/test_app.py` | `/health` and `/predict`: success, 503 cases, every 422 rule |
 | `tests/test_monitoring.py` | `/stats` counters, latency, label counts, `unmatched`, thread safety, JSON access log |

@@ -108,3 +108,14 @@ Quotes are from our Milestone 0 proposal. Each number names the committed file i
     - **What it cost:** after round 3 the served model flags 21.9% of hyphenated benign domains
       (M1: 0.0%), and its seen F1 is 0.8653 (M1: 0.8891). The README's "What the rounds showed"
       lists these, and "Known limitations and possible improvements" the fixes.
+17. **A rebalance fix was tested and not adopted.** After the rounds, false alarms on hyphenated
+    benign domains had risen from 0.0% (M1) to 21.9% (round 3) (`reports/final/subgroup_fpr.json`).
+    - **Tested (F9):** balanced class weights, against the class-balance drift that phase-in rounds
+      cause, on validation and held-out halves of the phase-in pool (never the frozen set), with a
+      rule declared before the run (`reports/explore/rebalance_options.json`).
+    - **Why not adopted:** the hyphenated-benign FPR changed by +0.0028 (the interval includes 0)
+      instead of falling by at least 0.02. The weights shifted only the prior (rank correlation of
+      P(dga) 0.997), and the threshold, re-chosen for the same false-positive rate, moved with it.
+    - **Also dropped:** an eighth gate criterion limiting that FPR's rise to +0.005. In retrospect it
+      would have rejected every promoted round; it conflicts with the robustness criterion by
+      design and would need to be weighed against it, as Option A weighed seen F1.

@@ -12,6 +12,15 @@ Frozen eval set benign rows: 19144, of which 1803 have a hyphen in the second-le
 | round 2 (nymaim, simda), 1 Dec (`20261201_165628`) | `v2` | 0.622 | 0.2119 [0.1941, 0.2296] (382/1803) | 0.2119 [0.1941, 0.2296] | 0.0828 [0.0788, 0.0866] (1435/17341) | -0.0349 [-0.0380, -0.0318] |
 | round 3 (dyre, shiotob), 1 Dec (`20261201_171838`) | `v2` | 0.621 | 0.2191 [0.2013, 0.2374] (395/1803) | 0.2191 [0.2013, 0.2374] | 0.0843 [0.0803, 0.0884] (1462/17341) | -0.0334 [-0.0363, -0.0304] |
 
+Hyphenated-benign FPR against the model each one replaced (paired, 95% interval), and whether a limit of +0.005 on that rise (criterion 8, never adopted) would have passed:
+
+| Model | Replaced | Rise | Within noise? | Rise at most +0.005? |
+|---|---|---|---|---|
+| robustness baseline, 1 Dec | `20261105_062411` | 0.1492 [0.1331, 0.1653] | no | fail |
+| round 1 (matsnu), 1 Dec | `20261201_150226` | 0.0427 [0.0311, 0.0549] | no | fail |
+| round 2 (nymaim, simda), 1 Dec | `20261201_163259` | 0.0200 [0.0078, 0.0316] | no | fail |
+| round 3 (dyre, shiotob), 1 Dec | `20261201_165628` | 0.0072 [-0.0006, 0.0150] | yes | fail |
+
 Training class balance and `/explain` on `wedding-muscle.com` (each model at its own threshold):
 
 | Model | Training rows | DGA share | Base value | P(dga) | Label | hyphen_count |

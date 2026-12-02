@@ -22,7 +22,8 @@
           "low": 0.0,
           "high": 0.0,
           "within_noise": true
-        }
+        },
+        "difference_from_previous": null
       },
       "non_hyphenated": {
         "rows": 17341,
@@ -37,7 +38,8 @@
           "low": 0.0,
           "high": 0.0,
           "within_noise": true
-        }
+        },
+        "difference_from_previous": null
       },
       "training_class_balance": {
         "rows": 153627,
@@ -50,7 +52,8 @@
         "label": "benign",
         "base_value": -0.0369,
         "hyphen_count_contribution": -3.4257
-      }
+      },
+      "replaced": null
     },
     {
       "label": "robustness baseline, 1 Dec",
@@ -71,6 +74,12 @@
           "low": 0.133111,
           "high": 0.16528,
           "within_noise": false
+        },
+        "difference_from_previous": {
+          "point": 0.149196,
+          "low": 0.133111,
+          "high": 0.16528,
+          "within_noise": false
         }
       },
       "non_hyphenated": {
@@ -82,6 +91,12 @@
           "high": 0.089617
         },
         "difference_from_m1": {
+          "point": -0.032063,
+          "low": -0.034717,
+          "high": -0.029409,
+          "within_noise": false
+        },
+        "difference_from_previous": {
           "point": -0.032063,
           "low": -0.034717,
           "high": -0.029409,
@@ -99,7 +114,8 @@
         "label": "benign",
         "base_value": -0.1766,
         "hyphen_count_contribution": 0.0
-      }
+      },
+      "replaced": "20261105_062411"
     },
     {
       "label": "round 1 (matsnu), 1 Dec",
@@ -120,6 +136,12 @@
           "low": 0.174154,
           "high": 0.208541,
           "within_noise": false
+        },
+        "difference_from_previous": {
+          "point": 0.042707,
+          "low": 0.031059,
+          "high": 0.054908,
+          "within_noise": false
         }
       },
       "non_hyphenated": {
@@ -135,6 +157,12 @@
           "low": -0.038291,
           "high": -0.032524,
           "within_noise": false
+        },
+        "difference_from_previous": {
+          "point": -0.003402,
+          "low": -0.005363,
+          "high": -0.001499,
+          "within_noise": false
         }
       },
       "training_class_balance": {
@@ -148,7 +176,8 @@
         "label": "benign",
         "base_value": -0.1448,
         "hyphen_count_contribution": 0.161
-      }
+      },
+      "replaced": "20261201_150226"
     },
     {
       "label": "round 2 (nymaim, simda), 1 Dec",
@@ -169,6 +198,12 @@
           "low": 0.194121,
           "high": 0.229617,
           "within_noise": false
+        },
+        "difference_from_previous": {
+          "point": 0.019967,
+          "low": 0.007751,
+          "high": 0.031614,
+          "within_noise": false
         }
       },
       "non_hyphenated": {
@@ -184,6 +219,12 @@
           "low": -0.038002,
           "high": -0.031774,
           "within_noise": false
+        },
+        "difference_from_previous": {
+          "point": 0.000519,
+          "low": -0.001557,
+          "high": 0.00271,
+          "within_noise": true
         }
       },
       "training_class_balance": {
@@ -197,7 +238,8 @@
         "label": "dga",
         "base_value": 0.1927,
         "hyphen_count_contribution": 0.2633
-      }
+      },
+      "replaced": "20261201_163259"
     },
     {
       "label": "round 3 (dyre, shiotob), 1 Dec",
@@ -218,6 +260,12 @@
           "low": 0.201331,
           "high": 0.237382,
           "within_noise": false
+        },
+        "difference_from_previous": {
+          "point": 0.00721,
+          "low": -0.000555,
+          "high": 0.014975,
+          "within_noise": true
         }
       },
       "non_hyphenated": {
@@ -233,6 +281,12 @@
           "low": -0.036272,
           "high": -0.030388,
           "within_noise": false
+        },
+        "difference_from_previous": {
+          "point": 0.001557,
+          "low": 0.0,
+          "high": 0.003172,
+          "within_noise": true
         }
       },
       "training_class_balance": {
@@ -246,7 +300,8 @@
         "label": "dga",
         "base_value": 0.446,
         "hyphen_count_contribution": 0.2713
-      }
+      },
+      "replaced": "20261201_165628"
     }
   ],
   "threshold_only_counterfactual": {

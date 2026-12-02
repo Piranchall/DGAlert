@@ -21,9 +21,9 @@ from src.model_loader import POINTER_ENV_VAR, read_pointer
 
 
 def test_the_api_version_has_one_source() -> None:
-    assert src.__version__ == "2.0.0"
+    assert src.__version__ == "3.0.0"
     assert app.version == src.__version__
-    assert app.openapi()["info"]["version"] == "2.0.0"
+    assert app.openapi()["info"]["version"] == "3.0.0"
     assert '"1.0.0"' not in Path(app_module.__file__).read_text(encoding="utf-8")
 
 

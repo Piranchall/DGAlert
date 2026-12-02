@@ -129,9 +129,9 @@ Code ran when we asked:
   hand-over.
 - **It never committed, pushed, opened, approved or merged a PR.** The slice owner ran every git
   and `gh` command, and the other member reviewed and merged.
-- **What it wrote:** the code, tests and documentation of the corrections C1 to C4 and the slices
-  F0 to F8 (including #74, the test fix for any production model). It also ran the local analyses
-  and checks we asked for:
+- **What it drafted:** the code, tests and documentation of the corrections C1 to C4 and the slices
+  F0 to F10 (including #74, the test fix for any production model). We planned and reviewed every
+  slice, and every commit was made by us. It also ran the local analyses and checks we asked for:
   - the local dry runs reproducing round 1;
   - `scripts/explore_hyphen_options.py`;
   - the Docker mechanics test of the drift alert;

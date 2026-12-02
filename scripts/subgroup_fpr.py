@@ -51,6 +51,8 @@ from src.thresholds import choose_threshold
 OUT_DIR = config.REPORTS_DIR / "final"
 STEM = "subgroup_fpr"
 EXAMPLE_DOMAIN = "wedding-muscle.com"
+# Retrospective only: the hyphenated-benign criterion considered on 2 Dec and dropped (F10).
+CRITERION_8_MAX_RISE = 0.005
 DIGITS = 4
 
 
@@ -206,6 +208,20 @@ def threshold_only_counterfactual(
 # ---------------------------------------------------------------------------
 
 
+def add_previous(entries: list[dict], preds: list[np.ndarray], hyphen: np.ndarray) -> None:
+    """Each model's paired difference from the model it replaced (the previous promoted model;
+    M1 for the baseline), per subgroup: the comparison a hyphenated-benign criterion would make."""
+    entries[0]["replaced"] = None
+    for name in ("hyphenated", "non_hyphenated"):
+        entries[0][name]["difference_from_previous"] = None
+    for i in range(1, len(entries)):
+        entries[i]["replaced"] = entries[i - 1]["version"]
+        for name, mask in (("hyphenated", hyphen), ("non_hyphenated", ~hyphen)):
+            entries[i][name]["difference_from_previous"] = subgroups.subgroup_fpr(
+                preds[i - 1][mask], preds[i][mask]
+            )["difference_from_reference"]
+
+
 def load_parts(processed_dir: Path) -> dict[str, pd.DataFrame]:
     names = {
         "train": config.TRAIN_PATH,
@@ -256,6 +272,7 @@ def build_report(
                 "example": explanation(model, spec),
             }
         )
+    add_previous(entries, preds, hyphen)
     m1_info = ModelInfo("v1", config.DGA_THRESHOLD, tuple(loaded[0].feature_names_in_))
     return {
         "description": "Descriptive analysis after all rounds, on the frozen eval set's benign "
@@ -294,6 +311,22 @@ def markdown(report: dict[str, Any]) -> str:
             f"{_ci(h['difference_from_m1'])} | "
             f"{_ci(n['false_positive_rate'])} ({n['flagged']}/{n['rows']}) | "
             f"{_ci(n['difference_from_m1'])} |"
+        )
+    lines += [
+        "",
+        "Hyphenated-benign FPR against the model each one replaced (paired, 95% interval), and "
+        f"whether a limit of +{CRITERION_8_MAX_RISE} on that rise (criterion 8, never adopted) "
+        "would have passed:",
+        "",
+        "| Model | Replaced | Rise | Within noise? | Rise at most +0.005? |",
+        "|---|---|---|---|---|",
+    ]
+    for m in report["models"][1:]:
+        rise = m["hyphenated"]["difference_from_previous"]
+        lines.append(
+            f"| {m['label']} | `{m['replaced']}` | {_ci(rise)} | "
+            f"{'yes' if rise['within_noise'] else 'no'} | "
+            f"{'pass' if rise['point'] <= CRITERION_8_MAX_RISE + 1e-9 else 'fail'} |"
         )
     lines += [
         "",

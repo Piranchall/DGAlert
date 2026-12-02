@@ -134,3 +134,40 @@ def test_the_threshold_only_counterfactual_reproduces_f1s_dry_run() -> None:
     assert c["passes_six_m2_criteria"] is True
     assert c["hyphen_robustness"]["passed"] is False
     assert "not a gate decision" in c["description"]
+
+
+def test_each_model_is_compared_with_the_model_it_replaced() -> None:
+    """difference_from_previous: model i against model i - 1 (M1 for the baseline), paired."""
+    entries = [
+        {"version": "m1", "hyphenated": {}, "non_hyphenated": {}},
+        {"version": "a", "hyphenated": {}, "non_hyphenated": {}},
+        {"version": "b", "hyphenated": {}, "non_hyphenated": {}},
+    ]
+    preds = [
+        np.array([False, False, False, False]),
+        np.array([True, False, False, False]),
+        np.array([True, True, True, False]),
+    ]
+    hyphen = np.array([True, True, True, False])
+    sf.add_previous(entries, preds, hyphen)
+    assert entries[0]["replaced"] is None
+    assert entries[0]["hyphenated"]["difference_from_previous"] is None
+    assert entries[2]["replaced"] == "a"
+    # hyphenated rows: a flags 1 of 3, b flags 3 of 3 -> rise 2/3
+    assert entries[2]["hyphenated"]["difference_from_previous"]["point"] == round(2 / 3, 6)
+    assert entries[1]["non_hyphenated"]["difference_from_previous"]["point"] == 0.0
+
+
+def test_the_committed_rises_chain_through_the_promoted_models() -> None:
+    models = committed_report()["models"]
+    assert models[0]["replaced"] is None
+    for previous, model in zip(models, models[1:], strict=False):  # consecutive pairs
+        assert model["replaced"] == previous["version"]
+        rise = model["hyphenated"]["difference_from_previous"]
+        fprs = (previous["hyphenated"], model["hyphenated"])
+        expected = fprs[1]["false_positive_rate"]["point"] - fprs[0]["false_positive_rate"]["point"]
+        assert rise["point"] == pytest.approx(expected, abs=1e-4)
+        assert rise["low"] <= rise["point"] <= rise["high"]
+    # for the baseline, the model it replaced is M1, so both comparisons agree
+    baseline = models[1]["hyphenated"]
+    assert baseline["difference_from_previous"]["point"] == baseline["difference_from_m1"]["point"]

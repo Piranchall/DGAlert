@@ -166,3 +166,5 @@ Code ran when we asked:
 - **Numbers:** all metrics and row counts in the documentation come from files the pipeline
   produced or from commands whose output we saw. None were written by hand or by an AI from
   memory.
+
+The web demo in frontend/ (F11) was designed in Claude Design and wired to the API in the Claude chat; we reviewed it, tested it against the live API and committed it ourselves.

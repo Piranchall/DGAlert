@@ -1331,6 +1331,9 @@ The live calls are in [Quick start, step 5](#5-deployment).
 - **Cold starts:** a free instance sleeps after about 15 idle minutes; the next request can wait up
   to about a minute, and `/stats` restarts from zero.
 
+- **Web demo:** [frontend/](frontend/README.md) is a static page deployed on Vercel that calls
+  this API through an `/api` rewrite; its URL is the repository's website link.
+
 ## Known limitations and possible improvements
 
 Each item says what is missing, why it matters, and what the fix would be. None of the fixes was

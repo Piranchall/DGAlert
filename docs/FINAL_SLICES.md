@@ -22,22 +22,28 @@ member. In Claude Code, start a fresh session and say: `Do slice F3 from docs/FI
 - **Pre-registration.** Gate criteria, `TARGET_FPR`, the feature definitions and the retraining
   configuration are fixed in merged PRs **before** the real rounds that use them. After seeing a
   real round's result, nothing is changed in response; a rejection is recorded and explained.
-- **Rebalance (added 2 Dec).** F8's subgroup analysis (`reports/final/subgroup_fpr.json`) showed
-  that the false-positive rate on **hyphenated** benign domains rose from 0.0% (M1) to 14.9%
-  (robustness baseline) and 21.9% (round 3), while other benign domains fell from 11.8% to 8.4%.
-  - **Cause:** phase-in rounds add only DGA rows, so the training data moves from about 50% to 54%
-    DGA and the model's base value rises (−0.18 to +0.45 log-odds). Borderline hyphenated
-    domains are pushed over the threshold.
-  - **The fix tested in F9 to F11:** balanced class weights, which keep a 50/50 prior whatever the
-    rounds add. Its decision rule, the new round kind, criterion 8 and every threshold are fixed in
-    this file before any run.
-  - **Disclosure:** the fix was chosen after seeing frozen-set subgroup numbers. It is tested in F9
-    on the validation split and held-out halves of the phase-in pool, never on the frozen eval
-    set, and the gate decides in F10.
+- **Rebalance (added 2 Dec, tested in F9, not adopted).** F8's subgroup analysis
+  (`reports/final/subgroup_fpr.json`) showed that the false-positive rate on **hyphenated** benign
+  domains rose from 0.0% (M1) to 14.9% (robustness baseline) and 21.9% (round 3), while other
+  benign domains fell from 11.8% to 8.4%.
+  - **Hypothesis tested:** phase-in rounds add only DGA rows, so the training data moves from about
+    50% to 54% DGA and the model's base value rises; balanced class weights would keep a 50/50
+    prior.
+  - **Disclosure:** the fix was chosen after seeing frozen-set subgroup numbers, so it was tested
+    in F9 on the validation split and held-out halves of the phase-in pool, never on the frozen
+    eval set, with a decision rule declared before the run.
+  - **Outcome (F9, `reports/explore/rebalance_options.json`):** the rule kept the unweighted
+    model. The hyphenated-benign FPR rose by 0.0028 (interval includes 0) instead of falling by
+    0.02. The weights changed only the prior (rank correlation 0.997, ROC-AUC unchanged); the
+    threshold, re-chosen for the same 10% FPR, moved with the prior and cancelled it. The extra
+    false alarms come from what the model learned about hyphens, not from class balance.
+  - **Consequence (2 Dec):** the planned slices for criterion 8 and a rebalance round, and for
+    their documentation, are dropped. No rebalance round runs and no criterion 8 is added to the
+    gate. F10 (the release) documents the F9 outcome and the retrospective criterion 8 analysis.
 - **Python 3.13** stays.
 - **Final tag:** `v3.0-final`, on the commit that is deployed.
 - **The presentation** (`.pptx`, speaking script, live demo script and Q&A preparation) is made
-  outside the repo and is not a slice. It is prepared after F11, on the final results.
+  outside the repo and is not a slice. It is prepared after F10, on the final results.
 
 ## Overview
 
@@ -53,17 +59,14 @@ member. In Claude Code, start a fresh session and say: `Do slice F3 from docs/FI
 | F7 | Remaining rounds and results | `feat/rounds-summary` | Hussain | F6 | Focus area |
 | F8 | Final documentation | `feat/subgroup-fpr`, `docs/final-docs` | Piranchal | F7 | Required |
 | F9 | Rebalance exploration | `feat/rebalance-explore` | Piranchal | F8 | Rebalance |
-| F10 | Criterion 8 and the rebalance round | `feat/rebalance-round` | Hussain | F9 | Rebalance |
-| F11 | Rebalance results in the docs | `docs/rebalance-results` | Piranchal | F10 | Rebalance |
-| F12 | Final release | `chore/final-release` | Piranchal | F11 | Required |
+| F10 | Final release | `chore/final-release` | Piranchal | F9 | Required |
 
 Round PRs are opened by the retrain workflow with Piranchall's token, so their author is
 Piranchall and Hussain approves them.
 
-**Cut line:** if F10's rebalance round has not merged by **2 Dec, 16:00**, stop the rebalance. F11
-documents only what was merged (criterion 8, if its PR merged), F8's "Known limitations and
-possible improvements" keeps the rebalance as a possible improvement, and F12 goes ahead. Never cut
-F12.
+**Dropped on 2 Dec:** "Criterion 8 and the rebalance round" (issue #82) and "Rebalance results in
+the docs" (the issue created with it). F9's rule kept the unweighted model, so no round runs and
+criterion 8 would only constrain future rounds; its retrospective result is documented in F10.
 
 ## Schedule (deadline 3 Dec)
 
@@ -72,10 +75,9 @@ Commits must be spread across the days, not concentrated before the deadline (th
 | Day | Piranchal | Hussain |
 |---|---|---|
 | 30 Nov to 1 Dec (done) | F0, F1, F3, F5, F8 PR 1 | C1 to C4, F2, F4, F6 (and the test fix #74), F7; the five real rounds (#73, #75 to #77) |
-| Wed 2 Dec, morning | F8 PR 2; F9 | Review F8 PR 2 and F9 |
-| Wed 2 Dec, midday | Review F10 | F10 PR, then the rebalance round (dry run, real run, approve the round PR) |
-| Wed 2 Dec, afternoon | F11; then F12 (tag `v3.0-final`) | Review F11 and F12 |
-| Wed 2 Dec, evening | Presentation, rehearsal and viva practice, both (each explains the other's slices) | |
+| Wed 2 Dec, morning (done) | F8 PR 2 (#81); F9 (#84) | Review F8 PR 2 and F9 |
+| Wed 2 Dec, afternoon | F10 (docs fixes, version, tag `v3.0-final`) | Review F10; clean-clone check |
+| Wed 2 Dec, evening | Presentation, rehearsal and viva practice, both (each explains the other's slices); each writes their own reflection | |
 | Thu 3 Dec | Upload the `.pptx` to LMS; present | |
 
 ---
@@ -294,7 +296,7 @@ Done as two PRs.
 
 Descriptive, not a gate decision.
 
-**PR 2 (documentation):**
+**PR 2 (documentation, #81):**
 - **README:**
   - **Project Focus, final:** what was built; the Option A trade-off with numbers; the rounds
     table; robustness before and after; the drift demo.
@@ -314,7 +316,7 @@ Descriptive, not a gate decision.
     - the 30 Nov disclosure;
     - a check for control families;
     - a floor against M1 or a total drift budget;
-    - the rebalance round (until F9 to F11 replace it with results).
+    - the rebalance round (until F9 and F10 replace it with its result).
   - Every sentence that still describes M1 as the served model is updated.
   - **Quick start** still works as written.
 - **`docs/CHANGES_SINCE_PROPOSAL.md`:** the Option A gate change.
@@ -322,8 +324,8 @@ Descriptive, not a gate decision.
 - **`AI_USAGE.md`:** final-phase use, including the 30 Nov to 1 Dec Claude chat analysis that
   informed Option A and the Claude Code slices; the review statement.
 - **`CONTRIBUTION.md`:** the final-phase member-to-task table from the merged PRs. Round PRs #73
-  to #77 are marked as opened by the retrain workflow under Piranchall's token and reviewed and
-  merged by Hussain. Each member writes their own reflection.
+  and #75 to #77 are marked as opened by the retrain workflow under Piranchall's token and
+  reviewed and merged by Hussain. Each member writes their own reflection.
 
 **Acceptance**
 - The other member follows the README from a clean clone to a running container and a live call
@@ -331,11 +333,13 @@ Descriptive, not a gate decision.
 
 ## F9: Rebalance exploration
 
+**Done (#84).** Outcome: the declared rule kept U (unweighted). See "Decisions already taken".
+
 **Do**
 - **`src/subgroups.py`:** `is_hyphenated(sld)` and `subgroup_fpr(...)`, moved out of
-  `scripts/subgroup_fpr.py`, which then imports them. F10's criterion 8 uses the same code.
+  `scripts/subgroup_fpr.py`, which then imports them.
 - **Training with class weights:** `src.retrain` passes `RETRAIN_CLASS_WEIGHT` to the HGB.
-  - Add `RETRAIN_CLASS_WEIGHT = None` to `config.py` (today's behaviour; F10 switches it).
+  - Add `RETRAIN_CLASS_WEIGHT = None` to `config.py` (today's behaviour).
   - Check that the pinned scikit-learn's `HistGradientBoostingClassifier` accepts
     `class_weight="balanced"`; if not, pass equivalent `sample_weight`s.
 - **`scripts/explore_rebalance.py`.** It must never read `eval_frozen`.
@@ -353,10 +357,12 @@ Descriptive, not a gate decision.
       bootstrap intervals for W − U;
     - seen F1 and ROC-AUC;
     - recall on the halves B, per family and pooled;
-    - hyphen robustness at k = 1, 2 and 3 (`src.robustness`, same rule);
+    - hyphen robustness at k = 1, 2 and 3 (`src.robustness`, same rule, all detected validation
+      DGA labels);
     - the six sanity domains;
-    - the training DGA share and the base value;
-    - the threshold.
+    - the training DGA share, the base value and the threshold;
+    - whether the weights changed the ranking or only the prior (rank correlation, threshold
+      shift).
   - **`wedding-muscle.com`:** P(dga), label and the `hyphen_count` contribution for each option.
     This is **reported only, never part of the rule**, because choosing by one hand-picked domain
     would be cherry-picking.
@@ -381,63 +387,34 @@ Descriptive, not a gate decision.
   on hand-made results (each condition failing on its own).
 - `scripts/subgroup_fpr.py` still reproduces `reports/final/subgroup_fpr.json` byte for byte.
 
-## F10: Criterion 8 and the rebalance round
-
-**Do (the PR, before any real round)**
-- **Criterion 8, every round kind:** on the frozen eval set's hyphenated benign rows, the
-  challenger's FPR may rise by at most `HYPHEN_FPR_MAX_RISE = 0.005` over the champion's. It uses
-  `src.subgroups`. Both values are reported, with row counts.
-- **Round kind `rebalance`** (`src.retrain --kind`, `retrain.yml` input `kind`):
-  - no new families; the batch does not advance; `phased_in_families` is unchanged;
-  - trains on `train_fit` plus all phased-in families' pool rows (the same rows as round 3);
-  - criterion 1 becomes "the hyphenated-benign FPR falls by at least
-    `REBALANCE_MIN_HYPHEN_FPR_DROP = 0.02`";
-  - every other criterion is unchanged: hash, seen F1 drop at most 0.01, FPR rise at most 0.005,
-    prior-family recall drop at most 0.02 (all five phased-in families), sanity, robustness
-    (criterion 7) and criterion 8.
-- **`config.py`:** `RETRAIN_CLASS_WEIGHT = "balanced"` if F9's rule chose W. If it kept U, this PR
-  adds criterion 8 only, and no round is run.
-- **`scripts/rounds_summary.py`** labels a `rebalance` round ("rebalance, <date>") and shows
-  criterion 8. `scripts/subgroup_fpr.py` picks up a promoted rebalance model.
-- README gate section: eight criteria, the rebalance kind, and the rebalance disclosure from
-  "Decisions already taken".
-
-**Acceptance (the PR)**
-- Tests: criterion 8 pass and fail; the rebalance kind promotes and rejects; criterion 1 replaced
-  for that kind only; the batch is unchanged.
-- Re-scoring round 3 gives the same PROMOTE, with criterion 8 reported.
-- The tests hold for any production model (as fixed in #74).
-
-**Manual, after the PR merges (Actions, on `main`, only if F9 chose W)**
-1. Dry run, kind `rebalance`; paste the summary.
-2. Real run, same kind. Its PR (promotion or record) runs CI; Hussain approves and merges.
-3. After a promotion, the live checks: `/health`, `/explain` on `wedding-muscle.com` and
-   `scripts/hyphen_evasion.py --url`. Post the outputs on the round PR.
-
-If the round is rejected, merge its record PR and stop. Change nothing.
-
-## F11: Rebalance results in the docs
+## F10: Final release
 
 **Do**
-- Regenerate and commit `reports/retrain/summary.*` and `reports/final/subgroup_fpr.*` with the
-  rebalance round, whether promoted or rejected.
-- **README:**
-  - "What the rounds showed": the rebalance round's result, with numbers;
-  - "Known limitations and possible improvements": replace the rebalance item with its result;
-    keep the rest;
-  - the `wedding-muscle.com` worked example: add the rebalance model's row.
-- `docs/CHANGES_SINCE_PROPOSAL.md`: criterion 8 and the rebalance kind.
-- `RUNBOOK.md`: the `rebalance` round kind.
-
-**Acceptance**
-- Every number is traceable to a committed report. Tests pass.
-
-## F12: Final release
-
-**Do**
-- `src.__version__ = "3.0.0"`.
-- `CONTRIBUTION.md`: rows for F8 PR 2, F9, F10 (and its round PR, if any), F11 and this PR. Each
-  member's reflection is written by that member.
+- **Commit this file** as `docs/FINAL_SLICES.md` (the dropped slices and the renumbering).
+- **Issues:**
+  - rename #65 to "F10: Final release" with this slice as its body;
+  - close #82 and the "Rebalance results in the docs" issue as not planned, each with the reason
+    from "Decisions already taken".
+- **README, documentation fixes from the F9 outcome** (every number from a committed report):
+  - "What the rounds showed": the rebalance result. Balanced class weights were tested and
+    rejected by the declared rule (hyphenated-benign FPR +0.0028, interval includes 0, instead of
+    −0.02); they shifted only the prior (rank correlation 0.997), the threshold moved with it, so
+    the extra false alarms come from what the model learned about hyphens.
+  - **Retrospective criterion 8**, from `reports/final/subgroup_fpr.json`: a limit of +0.005 on the
+    hyphenated-benign FPR would have rejected every promoted round (baseline +0.149, round 1
+    +0.043, round 2 +0.020, round 3 +0.007, with the paired interval for each rise and whether it
+    is within noise). Criteria 7 and 8 conflict for a robustness change: making the model robust to
+    hyphens inherently moves false alarms onto hyphenated domains, so a future gate needs both
+    weighed explicitly, as Option A weighed seen F1.
+  - "Known limitations and possible improvements": the rebalance item is replaced by its result;
+    criterion 8 is added as a possible improvement with the numbers above; no text still calls the
+    rebalance round planned.
+  - Keep the existing F9 "Rebalance exploration" subsection consistent with the above.
+- **`docs/CHANGES_SINCE_PROPOSAL.md`:** the rebalance fix was tested and not adopted, and why.
+- **`src.__version__ = "3.0.0"`.**
+- **`CONTRIBUTION.md`:** rows for F8 PR 2 (#81), F9 (#84) and this PR; a note that the criterion 8
+  and rebalance-docs slices were dropped on 2 Dec, with the reason. Each member's reflection is
+  written by that member.
 - Clean clone on both laptops: Quick start and the full test suite.
 - After this PR merges: tag `v3.0-final` on the merge commit, and confirm:
   - CI is green on the tag;
@@ -448,6 +425,8 @@ If the round is rejected, merge its record PR and stop. Change nothing.
 - Upload the `.pptx` to LMS.
 
 **Acceptance**
+- No document calls the rebalance round or criterion 8 planned or done. Every number is traceable
+  to a committed report. Tests pass.
 - The tag's CI is green, and the live service runs the tagged commit.
 
 ---
@@ -458,6 +437,9 @@ If the round is rejected, merge its record PR and stop. Change nothing.
 - Filtering Tranco label noise.
 - Hashing `features.py` itself into the feature guard. C2 checks the feature names and the word
   list; a code change still needs a new feature version by convention.
+- A hyphenated-benign false-alarm criterion (criterion 8), weighed against hyphen robustness.
+- A check for control families outside the current batch, and a floor against M1 or a total drift
+  budget across rounds.
 
 ## Appendix: exploratory numbers (30 Nov, frozen eval set, single seed)
 

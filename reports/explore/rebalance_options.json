@@ -1,0 +1,190 @@
+{
+  "slice": "F9",
+  "target_fpr": 0.1,
+  "seed": 42,
+  "hgb_params": {
+    "learning_rate": 0.1,
+    "max_iter": 200,
+    "max_leaf_nodes": 63,
+    "min_samples_leaf": 20,
+    "early_stopping": false,
+    "random_state": 42
+  },
+  "feature_version": "v2",
+  "data": {
+    "train_fit_rows": 138248,
+    "halves_a_rows": 5991,
+    "halves_b_rows": 5990,
+    "validation_benign_rows": 7582,
+    "validation_hyphenated_benign_rows": 722,
+    "validation_dga_rows": 7797
+  },
+  "rule": {
+    "choose_w_if_all": [
+      "the hyphenated-benign FPR falls by at least 0.02",
+      "seen F1 drops by at most 0.01",
+      "pooled recall on the halves B drops by at most 0.02",
+      "W's robustness is at least 0.9 at k = 1, 2 and 3",
+      "W classifies all six sanity domains correctly"
+    ],
+    "otherwise": "keep U",
+    "declared": "in docs/FINAL_SLICES.md (F9), before the first run"
+  },
+  "options": {
+    "U": {
+      "threshold": 0.5909,
+      "validation_fpr": 0.099974,
+      "seen_f1": 0.870627,
+      "roc_auc": 0.955797,
+      "half_b_recall": {
+        "matsnu": 0.519426,
+        "nymaim": 0.376824,
+        "simda": 0.637031,
+        "dyre": 1.0,
+        "shiotob": 0.959967
+      },
+      "half_b_recall_pooled": 0.701503,
+      "robustness": {
+        "1": 1.0,
+        "2": 1.0,
+        "3": 1.0
+      },
+      "robustness_detected": 6595,
+      "sanity_wrong": [],
+      "training_rows": 144239,
+      "training_dga_share": 0.519728,
+      "training_prior_log_odds": 0.078952,
+      "base_value": 0.237185,
+      "example": {
+        "domain": "wedding-muscle.com",
+        "probability": 0.525718,
+        "label": "benign",
+        "hyphen_count_contribution": 0.112553
+      }
+    },
+    "W": {
+      "threshold": 0.5719,
+      "validation_fpr": 0.099974,
+      "seen_f1": 0.870925,
+      "roc_auc": 0.955663,
+      "half_b_recall": {
+        "matsnu": 0.53125,
+        "nymaim": 0.402575,
+        "simda": 0.651713,
+        "dyre": 1.0,
+        "shiotob": 0.964971
+      },
+      "half_b_recall_pooled": 0.712855,
+      "robustness": {
+        "1": 1.0,
+        "2": 1.0,
+        "3": 1.0
+      },
+      "robustness_detected": 6599,
+      "sanity_wrong": [],
+      "training_rows": 144239,
+      "training_dga_share": 0.519728,
+      "training_prior_log_odds": 0.078952,
+      "base_value": 0.203991,
+      "example": {
+        "domain": "wedding-muscle.com",
+        "probability": 0.522966,
+        "label": "benign",
+        "hyphen_count_contribution": 0.110121
+      }
+    }
+  },
+  "subgroups": {
+    "hyphenated": {
+      "rows": 722,
+      "U": {
+        "point": 0.186981,
+        "low": 0.159245,
+        "high": 0.214681
+      },
+      "W": {
+        "point": 0.189751,
+        "low": 0.160665,
+        "high": 0.216066
+      },
+      "W_minus_U": {
+        "point": 0.00277,
+        "low": -0.00831,
+        "high": 0.01385,
+        "within_noise": true
+      }
+    },
+    "non_hyphenated": {
+      "rows": 6860,
+      "U": {
+        "point": 0.090816,
+        "low": 0.084253,
+        "high": 0.098109
+      },
+      "W": {
+        "point": 0.090525,
+        "low": 0.083819,
+        "high": 0.09738
+      },
+      "W_minus_U": {
+        "point": -0.000292,
+        "low": -0.003061,
+        "high": 0.002624,
+        "within_noise": true
+      }
+    }
+  },
+  "ranking_or_prior": {
+    "rank_correlation_of_p_dga": 0.997351,
+    "validation_rows_with_another_label": 0.017296,
+    "roc_auc": {
+      "U": 0.955797,
+      "W": 0.955663
+    },
+    "threshold": {
+      "U": 0.5909,
+      "W": 0.5719,
+      "change": -0.019
+    },
+    "base_value": {
+      "U": 0.237185,
+      "W": 0.203991,
+      "change": -0.033194
+    },
+    "training_prior_log_odds": 0.078952
+  },
+  "decision": {
+    "chosen": "U",
+    "conditions": [
+      {
+        "condition": "the hyphenated-benign FPR falls by at least 0.02",
+        "value": -0.00277,
+        "passed": false
+      },
+      {
+        "condition": "seen F1 drops by at most 0.01",
+        "value": -0.000298,
+        "passed": true
+      },
+      {
+        "condition": "pooled recall on the halves B drops by at most 0.02",
+        "value": -0.011352,
+        "passed": true
+      },
+      {
+        "condition": "W's robustness is at least 0.9 at k = 1, 2 and 3",
+        "value": {
+          "1": 1.0,
+          "2": 1.0,
+          "3": 1.0
+        },
+        "passed": true
+      },
+      {
+        "condition": "W classifies all six sanity domains correctly",
+        "value": [],
+        "passed": true
+      }
+    ]
+  }
+}

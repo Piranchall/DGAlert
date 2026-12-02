@@ -33,6 +33,8 @@ Quotes are from our Milestone 0 proposal. Each number names the committed file i
      the service started, cumulative rather than rolling, as JSON.
    - **Why:** the course document's Milestone 2 video instructions use `/stats`, so the endpoint
      follows the course's wording.
+   - **Since F5:** `/stats` also keeps a rolling window of the last 500 in-scope predictions for
+     the drift signal (item 13).
 7. **`/explain` is a separate call.** The proposal said it "accompanies every /predict call".
    `/explain` is its own endpoint (the same prediction plus the SHAP contributions), and
    `/predict` returns the prediction only.

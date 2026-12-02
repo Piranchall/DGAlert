@@ -218,8 +218,8 @@ model) and the deploy would time out.
 Any `sha-` tag (or `:main`) runs locally without logging in, because the package is public:
 
 ```powershell
-docker pull ghcr.io/piranchall/dgalert:sha-4e822c5
-docker run --rm -p 8000:8000 --name dgalert-prod ghcr.io/piranchall/dgalert:sha-4e822c5
+docker pull ghcr.io/piranchall/dgalert:sha-5d20494
+docker run --rm -p 8000:8000 --name dgalert-prod ghcr.io/piranchall/dgalert:sha-5d20494
 ```
 
 In a second terminal:

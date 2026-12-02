@@ -41,7 +41,7 @@ member. In Claude Code, start a fresh session and say: `Do slice F3 from docs/FI
     their documentation, are dropped. No rebalance round runs and no criterion 8 is added to the
     gate. F10 (the release) documents the F9 outcome and the retrospective criterion 8 analysis.
 - **Python 3.13** stays.
-- **Final tag:** `v3.0-final`, on the commit that is deployed.
+- **Final tag:** `v3.0-final` (F10); `v3.1-final` after the web demo (F11), on the commit that is deployed.
 - **The presentation** (`.pptx`, speaking script, live demo script and Q&A preparation) is made
   outside the repo and is not a slice. It is prepared after F10, on the final results.
 
@@ -60,6 +60,7 @@ member. In Claude Code, start a fresh session and say: `Do slice F3 from docs/FI
 | F8 | Final documentation | `feat/subgroup-fpr`, `docs/final-docs` | Piranchal | F7 | Required |
 | F9 | Rebalance exploration | `feat/rebalance-explore` | Piranchal | F8 | Rebalance |
 | F10 | Final release | `chore/final-release` | Piranchal | F9 | Required |
+| F11 | Web demo | `feat/web-demo` | Hussain | F10 | Demo |
 
 Round PRs are opened by the retrain workflow with Piranchall's token, so their author is
 Piranchall and Hussain approves them.
@@ -428,6 +429,32 @@ Descriptive, not a gate decision.
 - No document calls the rebalance round or criterion 8 planned or done. Every number is traceable
   to a committed report. Tests pass.
 - The tag's CI is green, and the live service runs the tagged commit.
+
+## F11: Web demo
+
+Added on 2 Dec, after the `v3.0-final` release, for the live demo. The frontend was drafted in the
+Claude chat and reviewed by us; it calls the deployed API and changes nothing in it.
+
+**Do**
+- `frontend/index.html`: one static page (no build step) that checks a domain through `/explain`
+  (verdict, P(dga) against the served threshold, the top five SHAP contributions), runs the hyphen
+  trick through `/predict`, shows the model card from the committed reports, the drift block of
+  `/stats`, and a list check of up to 25 domains with a CSV download.
+- `frontend/vercel.json`: rewrites `/api/*` to `https://dgalert.onrender.com/*`, so the API needs no
+  CORS change.
+- `frontend/README.md`: what the page shows and how to deploy it.
+- `README.md`: one line in the Deployment section linking the live demo and `frontend/README.md`.
+- `AI_USAGE.md`: the frontend was drafted in the Claude chat.
+
+**Manual**
+- Deploy on Vercel (root directory `frontend`, preset Other, no build command).
+- After the merge, tag `v3.1-final` on the merge commit: the merge redeploys Render with a new
+  `git_sha`, so the live service no longer runs the `v3.0-final` commit. Confirm CI on the tag, the
+  GHCR image and the live `/health` `git_sha`, as in F10.
+
+**Acceptance**
+- The deployed page checks a domain, explains it, runs the hyphen trick and shows `/stats` drift.
+- The full test suite passes. The tag's CI is green, and the live service runs the tagged commit.
 
 ---
 

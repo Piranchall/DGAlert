@@ -112,8 +112,8 @@ Numbers are from [`summary.json`](reports/retrain/summary.json), the round repor
 rounds; not gate decisions).
 
 - **Cumulative drift.**
-  - Each round stayed within its limits: seen F1 fell by 0.0036, 0.0054 and 0.0011 per round, and
-    the false-positive rate rose by 0.0010, 0.0023 and 0.0021.
+  - Each round stayed within its limits: seen F1 fell by 0.0036, 0.0054 and 0.0010 per round, and
+    the false-positive rate rose by 0.0009, 0.0024 and 0.0021.
   - Added up, seen F1 went from 0.8891 (M1) to 0.8653, and the false-positive rate rose again from
     0.0916 (baseline) to 0.0970.
   - The gate only compares with the current champion, so it cannot see the total.
@@ -122,7 +122,7 @@ rounds; not gate decisions).
     (round 3).
   - The model's base value rises from −0.1766 to +0.4460 log-odds, and the threshold chosen for a
     0.10 validation FPR rises with it, from 0.559 to 0.621.
-  - `wedding-muscle.com` (a real site) under each model, from `/explain`:
+  - `wedding-muscle.com` (a matsnu domain from the phase-in pool) under each model, from `/explain`:
 
     | Model | Threshold | P(dga) | Label | Base value | `hyphen_count` |
     |---|---|---|---|---|---|
@@ -130,6 +130,9 @@ rounds; not gate decisions).
     | round 1 (matsnu) | 0.58945 | 0.5656 | benign | −0.1448 | +0.1610 |
     | round 2 (nymaim, simda) | 0.622 | 0.6327 | **dga** | +0.1927 | +0.2633 |
     | round 3 (dyre, shiotob) | 0.621 | 0.6635 | **dga** | +0.4460 | +0.2713 |
+
+    The table shows the base-value shift; the false-alarm cost is measured on Tranco rows, e.g.
+    ultimate-guitar.com (Tranco rank 1,170, P(dga) 0.7169 under the served model).
 
 - **False alarms moved onto hyphenated sites.**
   - On the frozen set's 1,803 hyphenated benign domains, M1 flagged 0.0%. The baseline flags 14.9%
@@ -739,8 +742,10 @@ DGA domains and 0.7885 of unseen ones.
 
 ### Why gb
 
-gb is deployed because it is **best on `f1_seen`, the metric declared in advance** (0.8891 against
+gb was deployed in Milestones 1 and 2 because it is **best on `f1_seen`, the metric declared in advance** (0.8891 against
 0.884 for rf), its artifact is much smaller than the random forest's, and SHAP is much faster on it.
+Since the robustness baseline round (1 Dec), the served model is a HistGradientBoosting model
+(feature set v2; [docs/CHANGES_SINCE_PROPOSAL.md](docs/CHANGES_SINCE_PROPOSAL.md), item 11).
 Caveats:
 - **The lead over rf is small** (0.0051 F1 seen, 0.0035 unseen); rf is better on `suppobox_2`,
   `vawtrak_v3` and `rovnix`.
@@ -760,14 +765,14 @@ parameters. The MLflow experiment is `dgalert-m2-ablation`, and the results are 
 | logreg | 8 basic (M1) | 0.7635 | 0.8003 | 1.0 | 0.0587 |
 | logreg | all 15 | 0.8291 | 0.8194 | 1.0 | 0.0123 |
 | gb | 8 basic | 0.7861 | 0.6771 | 0.2753 | 0.0207 |
-| gb | all 15 (M1, production) | 0.8891 | 0.7885 | 0.646 | 0.0494 |
+| gb | all 15 (M1) | 0.8891 | 0.7885 | 0.646 | 0.0494 |
 
 - **The two M1 cells reproduce M1 exactly;** a rerun is byte-identical.
 - **The 0.1256 `f1_seen` gap is about half features, half model:** the extra features lift logreg by
   0.0656 (0.7635 → 0.8291), and with the same 15 features gb still leads by 0.06.
 - **On 15 features logreg has the higher unseen recall** (0.8194 against 0.7885) but lower seen
   precision (0.8385 against 0.8929). The features help gb more (+0.103 against +0.0656).
-- **gb stays in production:** it is best on `f1_seen` even against logreg on the same features.
+- **gb stayed in production for Milestone 2:** it is best on `f1_seen` even against logreg on the same features.
 
 ### Threshold-free metrics
 
@@ -916,9 +921,9 @@ costs about 0.011 seen F1 against A. Without matsnu, D equals B exactly: no trai
 a hyphen, so the constraint leaves `hyphen_count` unused. With matsnu, whose labels are 90%
 hyphenated, the hyphen becomes a DGA signal, which B cannot use.
 
-On `wedding-muscle.com` (a real hyphenated site), the baseline model gives `hyphen_count` a
+On `wedding-muscle.com` (a matsnu domain), the baseline model gives `hyphen_count` a
 contribution of exactly 0.0 in `/explain`, and the matsnu round's model +0.16 log-odds. Both leave
-it benign (P(dga) 0.531 < 0.559, 0.566 < 0.589), but the later rounds label it dga (0.633 and
+it benign (P(dga) 0.531 < 0.559, 0.566 < 0.589), but the later rounds label it dga, correctly (0.633 and
 0.664): see [What the rounds showed](#what-the-rounds-showed). Since F6, retraining uses
 `RETRAIN_FEATURE_VERSION = "v2"` with `RETRAIN_THRESHOLD_MODE = "target_fpr"`, and the served model
 is the round 3 model (`v2`, threshold 0.621).
@@ -1331,6 +1336,9 @@ The live calls are in [Quick start, step 5](#5-deployment).
 - **Cold starts:** a free instance sleeps after about 15 idle minutes; the next request can wait up
   to about a minute, and `/stats` restarts from zero.
 
+- **Web demo:** [frontend/](frontend/README.md) is a static page deployed on Vercel that calls
+  this API through an `/api` rewrite; its URL is the repository's website link.
+
 ## Known limitations and possible improvements
 
 Each item says what is missing, why it matters, and what the fix would be. None of the fixes was
@@ -1401,7 +1409,7 @@ run in this project unless it says so.
   - *Missing:* nothing in the gate watches them. Their false-positive rate went from 0.0% (M1) to
     14.9% (baseline) and 21.9% (round 3), while other benign domains fell from 11.8% to 8.4%.
   - *Why it matters:* robustness moved false alarms onto legitimate hyphenated sites
-    (`wedding-muscle.com` became `dga` in round 2), and the overall false-positive criterion saw
+    (for example ultimate-guitar.com, Tranco rank 1,170, P(dga) 0.7169), and the overall false-positive criterion saw
     only an improvement.
   - *Fix, tested and not adopted:* balanced class weights (F9). The declared rule kept the
     unweighted model: the hyphenated-benign FPR changed by +0.0028 [-0.0083, +0.0138] instead of falling by

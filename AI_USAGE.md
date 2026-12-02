@@ -141,10 +141,11 @@ Code ran when we asked:
 - **What it did not do:** run the real retraining rounds. We started them in GitHub Actions.
   - The retrain workflow opened their PRs (#73, #75 to #77) under Piranchall's token.
   - Hussain reviewed and merged them, and checked the live service on each.
-- **Commit trailers:** none of the 40 non-merge commits after #51 carries a `Co-Authored-By:
+- **Commit trailers:** none of the 61 non-merge commits after #51 carries a `Co-Authored-By:
   Claude` trailer; we asked for the hand-over commands without it. Claude Code helped write every
-  one of those commits except the bot's round commits. Its PR descriptions end with "Generated with
-  Claude Code".
+  one of those commits except the bot's round commits, the two empty re-trigger commits, and the
+  web-demo files in #87 (`frontend/`), which came from Claude Design and the Claude chat. Its PR
+  descriptions end with "Generated with Claude Code", except #87's.
 
 ## Our responsibility
 
@@ -157,7 +158,7 @@ Code ran when we asked:
   - In Milestone 2, #33 and #34 were merged without a review. Since the ruleset was created on
     25 Nov, every pull request needs the other member's approval, and every one merged since has
     it. Details are in [CONTRIBUTION.md](CONTRIBUTION.md#approvals-in-a-group-of-two-d6).
-  - In the final phase, every merged pull request (#51, #66 to #80) was approved through GitHub's
+  - In the final phase, every merged pull request (#51, #66 to #85, and #87) was approved through GitHub's
     review feature by the member who did not author it. For the automated round PRs (#73, #75 to
     #77), opened under Piranchall's token, that was Hussain.
 - **Running the code:** we ran the pipeline, the training, the API, the deployment and the
@@ -166,3 +167,5 @@ Code ran when we asked:
 - **Numbers:** all metrics and row counts in the documentation come from files the pipeline
   produced or from commands whose output we saw. None were written by hand or by an AI from
   memory.
+
+The web demo in frontend/ (F11) was designed in Claude Design and wired to the API in the Claude chat; we reviewed it, tested it against the live API and committed it ourselves.

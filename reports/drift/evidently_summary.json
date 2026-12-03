@@ -1,0 +1,216 @@
+{
+  "description": "Evidently Report([DataDriftPreset()]) on the 15 features: each scenario against the reference. Written by scripts/evidently_drift.py; offline, not a gate decision.",
+  "evidently_version": "0.7.23",
+  "random_state": 0,
+  "reference": {
+    "split": "train",
+    "rows": 5000
+  },
+  "scenarios": {
+    "normal": {
+      "split": "test_seen",
+      "rows": 5000,
+      "columns": 15,
+      "drifted_columns": 0,
+      "drifted_share": 0.0,
+      "per_column": {
+        "length": {
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "score": 0.024241,
+          "drifted": false
+        },
+        "digit_ratio": {
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "score": 0.011771,
+          "drifted": false
+        },
+        "vowel_ratio": {
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "score": 0.039385,
+          "drifted": false
+        },
+        "hyphen_count": {
+          "method": "Jensen-Shannon distance",
+          "threshold": 0.1,
+          "score": 0.00999,
+          "drifted": false
+        },
+        "entropy": {
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "score": 0.029115,
+          "drifted": false
+        },
+        "unique_char_ratio": {
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "score": 0.032353,
+          "drifted": false
+        },
+        "longest_consonant_run": {
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "score": 0.044048,
+          "drifted": false
+        },
+        "digit_letter_transitions": {
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "score": 0.02875,
+          "drifted": false
+        },
+        "bigram_mean_logfreq": {
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "score": 0.027005,
+          "drifted": false
+        },
+        "trigram_mean_logfreq": {
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "score": 0.026768,
+          "drifted": false
+        },
+        "bigram_unseen_ratio": {
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "score": 0.017598,
+          "drifted": false
+        },
+        "dict_coverage": {
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "score": 0.017669,
+          "drifted": false
+        },
+        "dict_word_count": {
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "score": 0.016977,
+          "drifted": false
+        },
+        "longest_dict_word_ratio": {
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "score": 0.02692,
+          "drifted": false
+        },
+        "is_dict_word": {
+          "method": "Jensen-Shannon distance",
+          "threshold": 0.1,
+          "score": 0.001618,
+          "drifted": false
+        }
+      }
+    },
+    "new_families": {
+      "split": "test_future",
+      "benign_rows": 2500,
+      "dga_families": [
+        "matsnu",
+        "nymaim",
+        "simda"
+      ],
+      "dga_rows": 2500,
+      "rows": 5000,
+      "columns": 15,
+      "drifted_columns": 13,
+      "drifted_share": 0.8667,
+      "per_column": {
+        "length": {
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "score": 0.152113,
+          "drifted": true
+        },
+        "digit_ratio": {
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "score": 0.195974,
+          "drifted": true
+        },
+        "vowel_ratio": {
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "score": 0.289144,
+          "drifted": true
+        },
+        "hyphen_count": {
+          "method": "Jensen-Shannon distance",
+          "threshold": 0.1,
+          "score": 0.235347,
+          "drifted": true
+        },
+        "entropy": {
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "score": 0.131778,
+          "drifted": true
+        },
+        "unique_char_ratio": {
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "score": 0.056966,
+          "drifted": false
+        },
+        "longest_consonant_run": {
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "score": 0.43726,
+          "drifted": true
+        },
+        "digit_letter_transitions": {
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "score": 0.244528,
+          "drifted": true
+        },
+        "bigram_mean_logfreq": {
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "score": 0.335478,
+          "drifted": true
+        },
+        "trigram_mean_logfreq": {
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "score": 0.343619,
+          "drifted": true
+        },
+        "bigram_unseen_ratio": {
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "score": 0.18102,
+          "drifted": true
+        },
+        "dict_coverage": {
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "score": 0.495268,
+          "drifted": true
+        },
+        "dict_word_count": {
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "score": 0.318879,
+          "drifted": true
+        },
+        "longest_dict_word_ratio": {
+          "method": "Wasserstein distance (normed)",
+          "threshold": 0.1,
+          "score": 0.404377,
+          "drifted": true
+        },
+        "is_dict_word": {
+          "method": "Jensen-Shannon distance",
+          "threshold": 0.1,
+          "score": 0.006072,
+          "drifted": false
+        }
+      }
+    }
+  }
+}

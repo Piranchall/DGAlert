@@ -61,6 +61,7 @@ member. In Claude Code, start a fresh session and say: `Do slice F3 from docs/FI
 | F9 | Rebalance exploration | `feat/rebalance-explore` | Piranchal | F8 | Rebalance |
 | F10 | Final release | `chore/final-release` | Piranchal | F9 | Required |
 | F11 | Web demo | `feat/web-demo` | Hussain | F10 | Demo |
+| F12 | Evidently drift report, drift alert, logging docs | `feat/drift-evidently-alerts` | Piranchal | F11 | Monitoring |
 
 Round PRs are opened by the retrain workflow with Piranchall's token, so their author is
 Piranchall and Hussain approves them.
@@ -455,6 +456,39 @@ Claude chat and reviewed by us; it calls the deployed API and changes nothing in
 **Acceptance**
 - The deployed page checks a domain, explains it, runs the hyphen trick and shows `/stats` drift.
 - The full test suite passes. The tag's CI is green, and the live service runs the tagged commit.
+
+---
+
+## F12: Evidently drift report, drift alert, logging docs
+
+Added on 3 Dec, after F11: a drift report from a standard library next to the PSI, a notification
+when the live drift alert is on, and the logging documented in one place. Changes nothing in the
+model, the gate or the API.
+
+**Do**
+- `requirements-drift.txt` and a separate `.venv-drift` (gitignored): evidently 0.7.23 does not
+  import with the API's pandas 3.1, so it stays out of `requirements.txt` and the image.
+- `scripts/evidently_drift.py`: `Report([DataDriftPreset()])` on the 15 features of the processed
+  splits. Reference: 5,000 train rows. Scenarios: 5,000 `test_seen` rows ("normal") and 2,500
+  benign plus 2,500 matsnu, nymaim and simda rows of `test_future` ("new_families"); all with
+  `random_state=0`. Writes `reports/drift/evidently_{normal,new_families}.html` and
+  `evidently_summary.json`. The frame building imports without evidently and is tested in the main
+  environment.
+- `.github/workflows/drift-alert.yml` (every 6 hours and `workflow_dispatch`, `issues: write`):
+  wake the service, read `/stats`, write the drift numbers to the job summary; if `drift.alert` is
+  true, open or comment on the "Drift alert" issue (label `drift-alert`, mentioning both members)
+  and fail the run. The decision is `scripts/check_drift_alert.py` (standard library, tested).
+- README "Logging and alerts" and "Evidently drift report"; RUNBOOK drift section;
+  `CHANGES_SINCE_PROPOSAL.md` item 13; `CONTRIBUTION.md` row; `AI_USAGE.md`.
+
+**Manual**
+- After the merge: run `scripts/drift_demo.py` against the live service, dispatch the workflow right
+  away, and check that the run is red and the issue is open.
+- Tag `v3.2-final` on the merge commit (`v3.0-final` and `v3.1-final` stay where they are).
+
+**Acceptance**
+- Evidently flags 0 of 15 features for "normal" and 13 of 15 for "new_families".
+- The end-to-end test opens the "Drift alert" issue. The full test suite passes.
 
 ---
 

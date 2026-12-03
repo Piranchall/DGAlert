@@ -248,6 +248,13 @@ after the start. This is the quickest way to tell whether a problem is in the im
 
 `/stats` `drift.alert` is true, and the service logged `drift alert on: PSI …` (Render → Logs).
 
+**How you hear about it:** the `Drift alert` workflow (`.github/workflows/drift-alert.yml`, every 6
+hours and on demand) reads `/stats`. When the alert is on, it opens an issue titled "Drift alert"
+with the label `drift-alert` (or comments on the open one), mentioning both members, so GitHub
+emails them. The run is marked failed (red). Its job summary has the PSI, the window count and the
+flag rates. The window is in memory and resets on restart, so the check only sees predictions since
+the service last started.
+
 1. **Check that the served model has a reference:** `drift.reference` must not be `null`. A model
    without one never alerts.
 2. **Read the window:** `drift.count` (at least 200), `flag_rate` against `reference.flag_rate`,
@@ -262,6 +269,9 @@ after the start. This is the quickest way to tell whether a problem is in the im
    gate.
 5. **It switches off** only when PSI falls below 0.1, or when the process restarts (the window is
    in memory). One WARNING line is logged per switch.
+6. **Close the "Drift alert" issue** with a comment on the cause and what was done. While it is
+   open, later alerts are added to it as comments; after it is closed, the next alert opens a new
+   issue.
 
 ## When the health check fails
 

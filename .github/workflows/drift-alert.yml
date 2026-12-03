@@ -1,0 +1,82 @@
+# Drift alert notification (F12): read the live service's /stats every 6 hours (and on demand).
+# When drift.alert is true, open the "Drift alert" issue (or comment on the open one), which
+# emails both members, and fail the run so it shows red.
+#
+# The drift window is in the service's memory and resets on every restart; the free Render
+# instance sleeps when idle, so a check only sees the predictions since the last restart.
+# End-to-end test: python -m scripts.drift_demo --url https://dgalert.onrender.com, then
+# gh workflow run drift-alert.yml right away.
+name: Drift alert
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: drift-alert
+  cancel-in-progress: false
+
+env:
+  SERVICE_URL: https://dgalert.onrender.com
+  PYTHON_VERSION: "3.13"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Wake the service
+        # A sleeping free instance takes up to about a minute to start: retry /health for 2 minutes.
+        run: |
+          deadline=$((SECONDS + 120))
+          until curl -fsS --max-time 30 "$SERVICE_URL/health" > /dev/null; do
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::$SERVICE_URL/health did not answer within 2 minutes"
+              exit 1
+            fi
+            sleep 5
+          done
+          echo "$SERVICE_URL is up"
+
+      - name: Read /stats
+        run: curl -fsS --max-time 30 "$SERVICE_URL/stats" -o stats.json
+
+      - name: Check the drift alert
+        id: drift
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: >-
+          python -m scripts.check_drift_alert stats.json
+          --url "$SERVICE_URL" --run-url "$RUN_URL" --body-file issue_body.md
+
+      - name: Open or update the drift alert issue
+        if: steps.drift.outputs.alert == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh label create drift-alert --color D93F0B --description "Opened by drift-alert.yml" --force
+          number=$(gh issue list --state open --label drift-alert --json number,title \
+            --jq '[.[] | select(.title == "Drift alert")][0].number // empty')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body-file issue_body.md
+          else
+            gh issue create --title "Drift alert" --label drift-alert --body-file issue_body.md
+          fi
+
+      - name: Fail the run on alert
+        if: steps.drift.outputs.alert == 'true'
+        run: |
+          echo "::error::Drift alert is on at $SERVICE_URL (see the job summary and the Drift alert issue)"
+          exit 1

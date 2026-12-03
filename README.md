@@ -23,11 +23,13 @@ Live service: **https://dgalert.onrender.com** (docs at `/docs`).
 5. [Results](#results)
 6. [Explainability and the drift story](#explainability-and-the-drift-story)
 7. [API](#api)
-8. [Docker](#docker)
-9. [Deployment](#deployment)
-10. [Known limitations and possible improvements](#known-limitations-and-possible-improvements)
-11. [Tests](#tests)
-12. [Citations](#citations)
+8. [Logging and alerts](#logging-and-alerts)
+9. [Evidently drift report](#evidently-drift-report)
+10. [Docker](#docker)
+11. [Deployment](#deployment)
+12. [Known limitations and possible improvements](#known-limitations-and-possible-improvements)
+13. [Tests](#tests)
+14. [Citations](#citations)
 
 ## Project Focus
 
@@ -1300,6 +1302,106 @@ Each request also logs one JSON line to stdout (`dgalert.access`), never the req
 {"timestamp": "2026-12-01T18:48:38.645+00:00", "method": "POST", "path": "/predict", "status": 200, "latency_ms": 198.528, "label": "dga", "probability": 0.9999}
 ```
 
+On the served model (a local run on 3 Dec, reference flag rate 0.0998), the demo gives PSI 0.0580
+after the benign batch (alert off) and 1.2740 after the DGA-heavy batch (alert on).
+
+## Logging and alerts
+
+What the service logs, where to read it, and how a drift alert reaches us (F12).
+
+**The access log:** one JSON line per request on stdout (logger `dgalert.access`). It has the
+method, path, status and latency, and for `/predict` and `/explain` the label and P(dga). **It never
+logs the domain or the request body.** Two real lines from a local run on 3 Dec:
+
+```json
+{"timestamp": "2026-12-03T12:03:27.355+00:00", "method": "GET", "path": "/health", "status": 200, "latency_ms": 12.788}
+{"timestamp": "2026-12-03T12:03:39.516+00:00", "method": "POST", "path": "/predict", "status": 200, "latency_ms": 306.158, "label": "benign", "probability": 0.0005}
+```
+
+**The drift WARNING:** one line each time the `/stats` drift alert switches on or off (logger
+`dgalert.drift`, stderr). The real line from the same run, while the drift demo's DGA-heavy batch
+was arriving:
+
+```text
+drift alert on: PSI 0.2031 over the last 290 in-scope predictions (on at >= 0.2, off below 0.1; flag rate 0.2069, reference flag rate 0.0998)
+```
+
+At startup the service also logs the model it loaded, or why it could not load one (for example a
+failed SHA-256 check), and whether the model has a drift reference.
+
+**Where to read the logs:**
+- **Live service:** Render dashboard → the `dgalert` service → **Logs** (live tail and recent
+  history). The free instance keeps no long-term log store.
+- **Local container:** `docker logs dgalert` (add `-f` to follow).
+- **Local `uvicorn`:** the terminal it runs in.
+
+**The alert notification:** [`.github/workflows/drift-alert.yml`](.github/workflows/drift-alert.yml)
+runs every 6 hours and on demand (`workflow_dispatch`):
+1. It wakes the service (retries `/health` for up to 2 minutes) and reads `/stats`.
+2. `scripts/check_drift_alert.py` writes the PSI, window count, flag rate and reference flag rate
+   to the run's job summary, and decides from `drift.alert`.
+3. If the alert is on:
+   - it opens an issue titled **"Drift alert"** with the label `drift-alert`, or comments on the
+     open one;
+   - the issue mentions both members, so GitHub emails both;
+   - it **fails the run**, so it shows red in Actions.
+4. What to do next is in [RUNBOOK.md](RUNBOOK.md#when-the-drift-alert-fires). Close the issue once
+   it is handled.
+
+**The limitation:** the drift window lives in the service's memory and resets on every restart.
+The free instance sleeps after about 15 idle minutes, and the check itself wakes it. **So the
+scheduled check only sees the predictions made since the last restart, and usually finds an empty
+window.** It reports drift that builds up while the service is running; it is not round-the-clock
+monitoring.
+
+**End-to-end test** (sends 500 requests to the live service):
+
+```powershell
+venv\Scripts\python -m scripts.drift_demo --url https://dgalert.onrender.com
+gh workflow run drift-alert.yml        # right away, before the service can sleep
+gh run watch                           # pick the run; it ends red when the alert is on
+gh issue list --label drift-alert
+```
+
+## Evidently drift report
+
+The PSI in `/stats` watches one number, the model's score. [Evidently](https://github.com/evidentlyai/evidently)'s
+`DataDriftPreset` checks the inputs instead: each of the 15 features, compared with the training
+data, column by column (F12, offline).
+
+- **Reference:** 5,000 rows of `train`.
+- **Scenario "normal":** 5,000 rows of `test_seen`, the families the model trained on.
+- **Scenario "new_families":** 2,500 benign rows and 2,500 matsnu, nymaim and simda rows of
+  `test_future`, families the training data never contains.
+- **Sampling:** `random_state=0` everywhere; the summary is the same on every run.
+
+| Scenario | Drifted features | Share |
+|---|---|---|
+| normal | **0 of 15** | 0.0 |
+| new_families | **13 of 15** | 0.8667 |
+
+- **How Evidently decides:** for each feature it picks a test. Here it used the normed Wasserstein
+  distance for 13 features and the Jensen-Shannon distance for `hyphen_count` and `is_dict_word`,
+  each with a threshold of 0.1.
+- **What drifts:** the word-based families shift the language and dictionary features most
+  (`dict_coverage` 0.495, `longest_consonant_run` 0.437, `longest_dict_word_ratio` 0.404).
+- **What does not:** `unique_char_ratio` (0.057) and `is_dict_word` (0.006).
+- **Normal traffic:** every feature stays at or below 0.044.
+
+The reports are in [`reports/drift/`](reports/drift/): `evidently_normal.html` and
+`evidently_new_families.html` (interactive, open in a browser, about 4.7 MB each) and
+`evidently_summary.json` (each feature's method, threshold, score and verdict).
+
+**How to run it:** evidently 0.7.23 does not import with the API's pandas 3.1, so it has its own
+environment (`requirements-drift.txt`, gitignored `.venv-drift`) and is not in the API image. It
+needs `data/processed/` (`python -m src.prepare_data`).
+
+```powershell
+py -3.13 -m venv .venv-drift
+.venv-drift\Scripts\python -m pip install -r requirements-drift.txt
+.venv-drift\Scripts\python -m scripts.evidently_drift     # about 40 s
+```
+
 ## Docker
 
 [Quick start](#quick-start) builds and runs the image. `make docker-build` and `make docker-run`
@@ -1480,6 +1582,9 @@ On pushes to `main` and `v*` tags, `build` pushes **the image it just tested** t
 | `tests/test_app.py` | `/health` and `/predict`: success, 503 cases, every 422 rule |
 | `tests/test_monitoring.py` | `/stats` counters, latency, label counts, `unmatched`, thread safety, JSON access log |
 | `tests/test_drift.py` | PSI on a hand-computed example and with empty bins, bins, the window size, alert on and off, hysteresis (no switch while PSI moves between 0.1 and 0.2, one on and one off over a full sequence), no alert below 200, no reference never alerts, the reference on validation benign rows; `/stats` drift switching on with one WARNING line, `/explain` counted and out-of-scope skipped, a mismatched reference ignored, the committed M1 pointer has none; `src.drift_reference` changes only the pointer; the demo's batches |
+| `tests/test_check_drift_alert.py` | `scripts/check_drift_alert.py`: alert only on `drift.alert` true, the status line (alert, no alert, too few predictions, no reference), the job summary, the issue body with both members mentioned, `GITHUB_OUTPUT` and exit code 0 |
+| `tests/test_drift_alert_workflow.py` | `drift-alert.yml`: every 6 hours and on demand, `contents: read` and `issues: write`, the live URL, waking for 2 minutes, the helper's decision, the issue step only on alert with `GH_TOKEN`, a comment on an open issue, failing after the issue, no `pip install` |
+| `tests/test_evidently_drift.py` | `scripts/evidently_drift.py` without evidently: the 15 columns equal `FEATURE_NAMES`, no evidently or `src.features` import at module level, frame sizes, sources and families, determinism, Evidently's verdict per method, parsing a result and checking its `DriftedColumnsCount`, the committed summary (0 and 13 of 15) |
 | `tests/test_hardening.py` | scope warnings (C1, C2), `degraded` health (C3), input limit (C4), `output_units` (C5), `/` redirect (C6) |
 | `tests/test_ci.py` | CI jobs, triggers, pinned ruff, permissions, publishing rules, smoke test, deploy job |
 | `tests/test_deploy_workflow.py` | `deploy.yml` triggers, tag format, image check, hook from the secret, wait and timeout; README and RUNBOOK |

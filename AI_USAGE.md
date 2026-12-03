@@ -130,18 +130,20 @@ Code ran when we asked:
 - **It never committed, pushed, opened, approved or merged a PR.** The slice owner ran every git
   and `gh` command, and the other member reviewed and merged.
 - **What it drafted:** the code, tests and documentation of the corrections C1 to C4 and the slices
-  F0 to F10 (including #74, the test fix for any production model). We planned and reviewed every
+  F0 to F10 and F12 (including #74, the test fix for any production model). We planned and reviewed every
   slice, and every commit was made by us. It also ran the local analyses and checks we asked for:
   - the local dry runs reproducing round 1;
   - `scripts/explore_hyphen_options.py`;
   - the Docker mechanics test of the drift alert;
   - `scripts/rounds_summary.py`;
   - `scripts/subgroup_fpr.py`, which reproduces F1's threshold-only dry run from model files read
-    out of git history and checked against their SHA-256.
+    out of git history and checked against their SHA-256;
+  - `scripts/evidently_drift.py` in its own environment, and a local drift demo for the real log
+    lines in the README (F12).
 - **What it did not do:** run the real retraining rounds. We started them in GitHub Actions.
   - The retrain workflow opened their PRs (#73, #75 to #77) under Piranchall's token.
   - Hussain reviewed and merged them, and checked the live service on each.
-- **Commit trailers:** none of the 62 non-merge commits after #51 carries a `Co-Authored-By:
+- **Commit trailers:** none of the 67 non-merge commits after #51 carries a `Co-Authored-By:
   Claude` trailer; we asked for the hand-over commands without it. Claude Code helped write every
   one of those commits except the bot's round commits, the two empty re-trigger commits, and the
   web-demo files in #87 and #88 (`frontend/`), which came from Claude Design and the Claude chat. Its PR

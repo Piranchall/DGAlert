@@ -79,9 +79,14 @@ Quotes are from our Milestone 0 proposal. Each number names the committed file i
 12. **CI does more than "runs on every push to main".** It also runs on every pull request and on
     `v*` tags, publishes the image to GHCR as `sha-<short sha>`, and a `deploy` job ships that exact
     image to Render ([CI](../README.md#ci), [Deployment](../README.md#deployment)).
-13. **Evidently (listed as optional) is not used.** Drift is measured through per-family recall and
-    ROC-AUC on the frozen evaluation set instead, and in `/stats` by a population stability index
+13. **Evidently (listed as optional) is used offline only.** Drift is measured through per-family
+    recall and ROC-AUC on the frozen evaluation set, and in `/stats` by a population stability index
     of live predictions against each model's reference (final phase, F5).
+    - **Since F12:** an Evidently `DataDriftPreset` report compares the 15 features of two
+      scenarios with the training data (`scripts/evidently_drift.py`, `reports/drift/`), next to the
+      PSI. It runs in its own environment (`requirements-drift.txt`): evidently 0.7.23 does not
+      import with the API's pandas 3.1, so it is not in the API image.
+    - **Alerts:** a scheduled workflow opens a "Drift alert" issue when the `/stats` alert is on.
 14. **The UMUDGA citation.** The proposal names "an accompanying paper in Computers & Security".
     The dataset itself is described in *Data in Brief* 30 (2020), 105400, which is the reference
     we use everywhere ([Citations](../README.md#citations)).

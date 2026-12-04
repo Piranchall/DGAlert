@@ -1,0 +1,5 @@
+# Building docs/DGAlert_Report.pdf from docs/REPORT.md (scripts/build_report.py, make report-pdf).
+# Installed into venv on top of requirements.txt; not part of the API image or CI. The PDF is
+# printed by a locally installed Chrome, Chromium or Edge; mermaid.js is downloaded once into
+# build/ and checked against the SHA-256 pinned in the script.
+markdown-it-py==4.3.0

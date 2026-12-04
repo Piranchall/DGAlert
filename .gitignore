@@ -29,3 +29,6 @@ mlflow_m1/
 # itself is committed on purpose
 mlflow_kaizen_work/
 mlflow_kaizen_view/
+
+# Report PDF build files (scripts/build_report.py): the HTML and the pinned mermaid.js
+build/

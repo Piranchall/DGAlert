@@ -88,6 +88,7 @@ Never run `gh auth switch` or `git config user.*` yourself; the user switches id
   `git restore` and check new files with `git clean -n` first.
 - Never commit files under `models/` except `models/production/` (after S1).
 - Docker images and GHCR names must be lowercase: `ghcr.io/piranchall/dgalert`.
-- Keep `README.md` accurate: if a slice changes a command, endpoint or number, update the README in
-  the same PR.
+- Keep `README.md` and `docs/REPORT.md` accurate in the same PR: if a slice changes a command,
+  endpoint or number, update both. When `docs/REPORT.md` changes, rebuild `docs/DGAlert_Report.pdf`
+  with `make report-pdf` (`python -m scripts.build_report`); a test fails if the PDF is stale.
 - Do not write the per-member reflections in `CONTRIBUTION.md`; each member writes their own.

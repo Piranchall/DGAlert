@@ -47,7 +47,7 @@ Quotes are from our Milestone 0 proposal. Each number names the committed file i
      and new benign rows could overlap the frozen evaluation set.
 9. **The promotion gate was redesigned.** The proposal promotes "only if F1 on the frozen test set
    strictly improves and the sanity-test suite passes".
-   - **Now:** six criteria ([Promotion gate](../README.md#promotion-gate-milestone-2)): recall on
+   - **Now:** six criteria ([Promotion gate](REPORT.md#promotion-gate-milestone-2)): recall on
      the new families, F1 on the seen families, false-positive rate, recall on earlier phased-in
      families, the sanity domains and the frozen hash. Both models are scored on the same rows,
      instead of comparing stored numbers. A seventh criterion, hyphen robustness, was added in the
@@ -78,7 +78,7 @@ Quotes are from our Milestone 0 proposal. Each number names the committed file i
       (`reports/m1_results.json`, review finding B6).
 12. **CI does more than "runs on every push to main".** It also runs on every pull request and on
     `v*` tags, publishes the image to GHCR as `sha-<short sha>`, and a `deploy` job ships that exact
-    image to Render ([CI](../README.md#ci), [Deployment](../README.md#deployment)).
+    image to Render ([CI](REPORT.md#ci), [Deployment](REPORT.md#deployment)).
 13. **Evidently (listed as optional) is used offline only.** Drift is measured through per-family
     recall and ROC-AUC on the frozen evaluation set, and in `/stats` by a population stability index
     of live predictions against each model's reference (final phase, F5).
@@ -89,7 +89,7 @@ Quotes are from our Milestone 0 proposal. Each number names the committed file i
     - **Alerts:** a scheduled workflow opens a "Drift alert" issue when the `/stats` alert is on.
 14. **The UMUDGA citation.** The proposal names "an accompanying paper in Computers & Security".
     The dataset itself is described in *Data in Brief* 30 (2020), 105400, which is the reference
-    we use everywhere ([Citations](../README.md#citations)).
+    we use everywhere ([Citations](REPORT.md#citations)).
 15. **Reviews.** The proposal's mitigation says "Both members review every PR". What the records
     show is in [CONTRIBUTION.md](../CONTRIBUTION.md).
 16. **The gate changed again in the final phase (Option A).** Milestone 2's gate let seen F1 drop by

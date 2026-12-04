@@ -121,6 +121,7 @@ Built from the pull requests merged into `main` for the corrections C1 to C4 and
 | F10 Final release | [#85](https://github.com/Piranchall/DGAlert/pull/85) | `chore/final-release` | Piranchal Mukesh | Muhammad Hussain | Muhammad Hussain | 2026-12-02 | version 3.0.0, retrospective criterion 8, the F9 outcome in the docs, `docs/FINAL_SLICES.md` with the dropped slices |
 | F11 Web demo | [#87](https://github.com/Piranchall/DGAlert/pull/87), [#88](https://github.com/Piranchall/DGAlert/pull/88) | `feat/web-demo` | Muhammad Hussain | Piranchal Mukesh | Piranchal Mukesh | 2026-12-03 | `frontend/` (static page on Vercel calling the API through an `/api` rewrite), README Deployment, `docs/FINAL_SLICES.md` F11 |
 | F12 Evidently drift report, drift alert, logging docs | [#89](https://github.com/Piranchall/DGAlert/pull/89) | `feat/drift-evidently-alerts` | Piranchal Mukesh | Muhammad Hussain | Muhammad Hussain | 2026-12-03 | `requirements-drift.txt`, `scripts/evidently_drift.py`, `reports/drift/`, `.github/workflows/drift-alert.yml`, `scripts/check_drift_alert.py`, README Logging and alerts and Evidently drift report |
+| F13 Short README and full report | [#91](https://github.com/Piranchall/DGAlert/pull/91) | `docs/readme-report` | Piranchal Mukesh | Muhammad Hussain | Muhammad Hussain | 2026-12-04 | `docs/REPORT.md` (the former README), the front-page `README.md`, `scripts/build_report.py` and `docs/DGAlert_Report.pdf`, link and anchor tests |
 
 **The retraining round PRs** ([#73](https://github.com/Piranchall/DGAlert/pull/73) robustness
 baseline, [#75](https://github.com/Piranchall/DGAlert/pull/75) round 1 matsnu,
@@ -134,7 +135,7 @@ as a PR comment. Their reports are in `reports/retrain/` and their runs in `mlfl
 ([#82](https://github.com/Piranchall/DGAlert/issues/82)) and "F11: Rebalance results in the docs"
 ([#83](https://github.com/Piranchall/DGAlert/issues/83)), closed as not planned. F9's declared rule
 kept the unweighted model, so no rebalance round was run, and criterion 8 would only have
-constrained future rounds; its retrospective result is in the README. The release slice was
+constrained future rounds; its retrospective result is in the full report (`docs/REPORT.md`). The release slice was
 renumbered F10 (issue #65).
 
 ## Reflections

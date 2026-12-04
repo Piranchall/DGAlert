@@ -1,7 +1,8 @@
-"""The README's Quick start (the Milestone 2 video walkthrough) stays consistent and complete.
+"""The full report's Quick start (the Milestone 2 video walkthrough) stays consistent and complete.
 
-Every step with commands gives them for PowerShell and bash, the two shells run the same calls,
-commands are not repeated elsewhere in the README, and the links and workflow inputs it names exist.
+The walkthrough lives in docs/REPORT.md since F13 (README.md is the short front page). Every step
+with commands gives them for PowerShell and bash, the two shells run the same calls, commands are
+not repeated elsewhere in the report, and the links and workflow inputs it names exist.
 """
 
 import re
@@ -11,7 +12,7 @@ import yaml
 
 from src import config
 
-README = (config.ROOT_DIR / "README.md").read_text(encoding="utf-8")
+README = (config.ROOT_DIR / "docs" / "REPORT.md").read_text(encoding="utf-8")  # the full report
 SECTION_TITLE = "Quick start"
 LIVE_URL = "https://dgalert.onrender.com"
 STEPS = [
@@ -164,7 +165,7 @@ def test_ci_demo_matches_the_ci_jobs() -> None:
 
 def test_rollback_links_the_runbook_and_its_command() -> None:
     text = step("6. Rollback")
-    assert "[RUNBOOK.md](RUNBOOK.md)" in text
+    assert "[RUNBOOK.md](../RUNBOOK.md)" in text
     runbook = (config.ROOT_DIR / "RUNBOOK.md").read_text(encoding="utf-8")
     assert "gh workflow run deploy.yml -f tag=sha-" in runbook
     assert "gh workflow run deploy.yml -f tag=sha-" in text
@@ -173,7 +174,7 @@ def test_rollback_links_the_runbook_and_its_command() -> None:
 def test_retraining_names_the_round_1_run_and_a_real_dry_run_input() -> None:
     text = step("7. Retraining")
     assert "https://github.com/Piranchall/DGAlert/actions/runs/45668715690" in text
-    # the same run the README's Project Focus cites for the committed round 1 report
+    # the same run the report's Project Focus cites for the committed round 1 report
     assert "Actions run 45668715690" in section("Project Focus")
     for language in ("powershell", "bash"):
         assert lines(text, language) == ["gh workflow run retrain.yml -f dry_run=true"]

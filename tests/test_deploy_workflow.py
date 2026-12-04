@@ -134,12 +134,12 @@ def test_waits_for_the_tag_commit_on_the_live_service() -> None:
 
 
 # ---------------------------------------------------------------------------
-# README and RUNBOOK
+# The full report (docs/REPORT.md) and RUNBOOK
 # ---------------------------------------------------------------------------
 
 
-def test_readme_deployment_section() -> None:
-    readme = (config.ROOT_DIR / "README.md").read_text(encoding="utf-8")
+def test_report_deployment_section() -> None:
+    readme = (config.ROOT_DIR / "docs" / "REPORT.md").read_text(encoding="utf-8")
     assert "## Deployment" in readme
     assert "RUNBOOK.md" in readme
     assert "curl.exe" in readme

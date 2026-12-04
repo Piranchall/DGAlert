@@ -62,6 +62,7 @@ member. In Claude Code, start a fresh session and say: `Do slice F3 from docs/FI
 | F10 | Final release | `chore/final-release` | Piranchal | F9 | Required |
 | F11 | Web demo | `feat/web-demo` | Hussain | F10 | Demo |
 | F12 | Evidently drift report, drift alert, logging docs | `feat/drift-evidently-alerts` | Piranchal | F11 | Monitoring |
+| F13 | Short README and full report | `docs/readme-report` | Piranchal | F12 | Readability |
 
 Round PRs are opened by the retrain workflow with Piranchall's token, so their author is
 Piranchall and Hussain approves them.
@@ -489,6 +490,33 @@ model, the gate or the API.
 **Acceptance**
 - Evidently flags 0 of 15 features for "normal" and 13 of 15 for "new_families".
 - The end-to-end test opens the "Drift alert" issue. The full test suite passes.
+
+---
+
+## F13: Short README and full report
+
+Added on 4 Dec: the README had grown to about 1,600 lines. It becomes a short front page, and the
+full text moves to a report with a PDF. Changes nothing in the code, the model or the API.
+
+**Do**
+- `docs/REPORT.md`: the former README, titled "DGAlert: Full Project Report", every heading kept
+  (relative links gain `../`). One addition: the "Without Docker" commands in its API section.
+- `scripts/build_report.py`, `requirements-report.txt`, `make report-pdf`: `docs/DGAlert_Report.pdf`
+  through markdown-it-py and headless Chrome or Edge (title page, contents, page numbers, mermaid
+  diagrams and the committed charts as pictures). The PDF records the SHA-256 of `docs/REPORT.md`
+  (title page, PDF title, `docs/DGAlert_Report.sha256`).
+- `README.md` (about 220 lines): summary and live links, project focus, architecture, quick start,
+  data, results, monitoring, API, limitations, team. Every number names its committed source.
+- Tests: the walkthrough and deployment tests read `docs/REPORT.md`; a new test checks every
+  relative link and anchor in `README.md` and `docs/*.md`, the README's Quick start commands
+  against the report, and that the PDF was built from the current report.
+- `CLAUDE.md`: keep `README.md` and `docs/REPORT.md` accurate, and rebuild the PDF.
+
+**Manual**
+- Tag `v3.3-final` on the merge commit (no existing tag moves).
+
+**Acceptance**
+- The PDF is under 5 MB, with diagrams and charts as pictures. The full test suite passes.
 
 ---
 

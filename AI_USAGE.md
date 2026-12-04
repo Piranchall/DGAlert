@@ -89,7 +89,7 @@ were the owner's:
   - running the deploy and rollback rehearsal recorded in `RUNBOOK.md`;
   - starting the real retraining round.
 
-**Analyses it ran on request.** Two findings in the README come from read-only analyses that Claude
+**Analyses it ran on request.** Two findings in the report (`docs/REPORT.md`) come from read-only analyses that Claude
 Code ran when we asked:
 - why round 1 raised the false-positive rate;
 - the SHAP and feature-range check behind the corrected dyre explanation.
@@ -117,7 +117,7 @@ Code ran when we asked:
     to Option A (a robustness criterion plus a one-time baseline round) and `TARGET_FPR = 0.10`.
   - **Disclosure:** because of that, the feature choice was made again on validation and half the
     matsnu pool (F2, `reports/explore/hyphen_options.md`). Every setting was fixed in merged PRs
-    before the real rounds. The README's "Known limitations and possible improvements" repeats
+    before the real rounds. The report's "Known limitations and possible improvements" repeats
     this.
 - **Planning:** the chat drafted `docs/FINAL_SLICES.md` (F0 to F10) and reviewed each slice plan
   Claude Code presented, before we approved, changed or rejected it.
@@ -130,7 +130,7 @@ Code ran when we asked:
 - **It never committed, pushed, opened, approved or merged a PR.** The slice owner ran every git
   and `gh` command, and the other member reviewed and merged.
 - **What it drafted:** the code, tests and documentation of the corrections C1 to C4 and the slices
-  F0 to F10 and F12 (including #74, the test fix for any production model). We planned and reviewed every
+  F0 to F10, F12 and F13 (including #74, the test fix for any production model). We planned and reviewed every
   slice, and every commit was made by us. It also ran the local analyses and checks we asked for:
   - the local dry runs reproducing round 1;
   - `scripts/explore_hyphen_options.py`;
@@ -139,11 +139,12 @@ Code ran when we asked:
   - `scripts/subgroup_fpr.py`, which reproduces F1's threshold-only dry run from model files read
     out of git history and checked against their SHA-256;
   - `scripts/evidently_drift.py` in its own environment, and a local drift demo for the real log
-    lines in the README (F12).
+    lines in the report (F12);
+  - `scripts/build_report.py`, which builds the report PDF (F13).
 - **What it did not do:** run the real retraining rounds. We started them in GitHub Actions.
   - The retrain workflow opened their PRs (#73, #75 to #77) under Piranchall's token.
   - Hussain reviewed and merged them, and checked the live service on each.
-- **Commit trailers:** none of the 67 non-merge commits after #51 carries a `Co-Authored-By:
+- **Commit trailers:** none of the 72 non-merge commits after #51 carries a `Co-Authored-By:
   Claude` trailer; we asked for the hand-over commands without it. Claude Code helped write every
   one of those commits except the bot's round commits, the two empty re-trigger commits, and the
   web-demo files in #87 and #88 (`frontend/`), which came from Claude Design and the Claude chat. Its PR

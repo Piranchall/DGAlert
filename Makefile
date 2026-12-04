@@ -8,6 +8,7 @@
 #   train:  venv\Scripts\python -m src.train
 #   ablation: venv\Scripts\python -m scripts.ablation
 #   report: venv\Scripts\python -m src.report
+#   report-pdf: venv\Scripts\python -m pip install -r requirements-report.txt ; venv\Scripts\python -m scripts.build_report
 #   mlflow-m1: venv\Scripts\python -m src.m1_snapshot
 #   test:   venv\Scripts\python -m pytest -q
 #   lint:   venv\Scripts\ruff check src tests scripts ; venv\Scripts\ruff format --check src tests scripts
@@ -17,7 +18,7 @@
 
 PY := venv/bin/python
 
-.PHONY: setup data retrain-data retrain-dry-run train ablation report mlflow-m1 test lint serve docker-build docker-run
+.PHONY: setup data retrain-data retrain-dry-run train ablation report report-pdf mlflow-m1 test lint serve docker-build docker-run
 
 setup:
 	test -d venv || python3.13 -m venv venv
@@ -43,6 +44,11 @@ ablation:
 
 report:
 	$(PY) -m src.report
+
+# docs/DGAlert_Report.pdf from docs/REPORT.md (needs Chrome, Chromium or Edge; see scripts/build_report.py)
+report-pdf:
+	$(PY) -m pip install -r requirements-report.txt
+	$(PY) -m scripts.build_report
 
 # Copy the read-only M1 MLflow store to mlflow_m1/ and print the `mlflow ui` command
 mlflow-m1:
